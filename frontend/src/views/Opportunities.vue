@@ -183,13 +183,34 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.hint { color: #909399; font-size: 13px; }
-.board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; }
+.hint { color: var(--ink-4); font-size: 12px; }
+/* 看板：列用浅灰底 + 发丝边，卡片去掉阴影靠边框区分，整体更接近 Linear 的克制感 */
+.board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 4px; }
 .board-col {
-  flex: 0 0 230px; background: #f5f7fa; border-radius: 8px; padding: 10px; min-height: 200px;
+  flex: 0 0 236px;
+  background: var(--canvas);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+  padding: 10px;
+  min-height: 200px;
 }
-.board-head { font-weight: 600; margin-bottom: 10px; text-align: center; }
-.board-card { background: #fff; border-radius: 6px; padding: 10px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-.board-title { font-weight: 600; margin-bottom: 4px; }
-.board-meta { color: #606266; font-size: 13px; }
+.board-head {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+  letter-spacing: .02em;
+  margin-bottom: 10px;
+  padding-left: 2px;
+}
+.board-card {
+  background: var(--surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  transition: border-color .15s ease;
+}
+.board-card:hover { border-color: #cfd4db; }
+.board-title { font-size: 13px; font-weight: 500; color: var(--ink-1); margin-bottom: 4px; }
+.board-meta { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 </style>

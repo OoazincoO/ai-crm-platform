@@ -181,11 +181,31 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 指标卡：直角发丝边，不用阴影；标签小字距 + 数字大字号等宽，靠字重和字号建立层级 */
 .stat-card {
-  background: #fff; border-radius: 8px; padding: 20px 16px; margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 14px;
 }
-.stat-label { color: #909399; font-size: 13px; margin-bottom: 8px; }
-.stat-value { font-size: 22px; font-weight: 600; color: #1677ff; }
-.card-title { font-weight: 600; margin-bottom: 8px; }
-.rate-line { color: #606266; font-size: 13px; text-align: center; }
+.stat-label {
+  color: var(--ink-3);
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+.stat-value {
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--ink-1);
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.rate-line {
+  color: var(--ink-4);
+  font-size: 12px;
+  text-align: center;
+  padding-top: 4px;
+}
 </style>
