@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.db
+.env
+final/
+
+# 本地打包用的仓库副本（历史遗留，不纳入版本管理）
+git-repo/

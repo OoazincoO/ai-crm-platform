@@ -1,0 +1,53 @@
+# 客户赋能平台 · 一键启动：docker compose up --build
+# 访问：前端 http://localhost:8080 ，后端接口文档 http://localhost:8000/docs
+# 注意：当前开发环境无 Docker，本文件已做 YAML 语法校验，未实机 build/up 验证（见 VERIFY 记录）。
+services:
+  mysql:
+    image: mysql:8
+    container_name: crm-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: crm_root_pass
+      MYSQL_DATABASE: crm_ai
+      MYSQL_USER: crm
+      MYSQL_PASSWORD: crm_pass
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pcrm_root_pass"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: crm-backend
+    environment:
+      DATABASE_URL: mysql+pymysql://crm:crm_pass@mysql:3306/crm_ai?charset=utf8mb4
+      JWT_SECRET: docker-demo-secret-change-me
+      # 真实大模型（可选）：填入后 AI 功能自动切 llm 模式，不要把真实 Key 提交到仓库
+      LLM_API_KEY: ""
+      LLM_BASE_URL: https://api.openai.com/v1
+      LLM_MODEL: gpt-4o-mini
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  frontend:
+    build: ./frontend
+    container_name: crm-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql_data:

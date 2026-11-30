@@ -1,0 +1,73 @@
+"""认证路由模块：负责登录发令牌、查看当前用户、修改密码三组接口。
+
+在系统中的位置：所有业务接口都依赖 security.get_current_user 解析本模块
+登录时签发的 JWT，因此本模块是前端进入系统的入口，前缀为 /api/auth。
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import User
+from ..schemas import LoginIn, PasswordIn, UserOut
+from ..security import create_token, get_current_user, hash_password, verify_password
+
+router = APIRouter(prefix="/api/auth", tags=["认证"])
+
+
+def user_out(u: User) -> UserOut:
+    """把 User 模型转成对外输出结构，并补上角色编码。
+
+    UserOut 本身没有 role_code 字段与角色对象的对应关系，所以先用
+    model_validate 做基础字段转换，再从 u.role 关联对象上取 code 填入，
+    供前端按 admin/manager/sales 判断菜单与权限；无角色时填 None。
+    """
+    out = UserOut.model_validate(u)
+    out.role_code = u.role.code if u.role else None
+    return out
+
+
+@router.post("/login")
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    """用户登录。
+
+    HTTP 方法与路径：POST /api/auth/login（无需登录即可访问）。
+    权限要求：匿名可调用；账号 status 必须为 1（启用），否则返回 403。
+    关键参数：body.username 用户名、body.password 明文密码（仅用于校验）。
+    返回值：access_token（JWT）、token_type=bearer 及当前用户信息。
+    """
+    user = db.query(User).filter(User.username == body.username).first()
+    # 用户不存在和密码错误统一报同一句话，避免攻击者据此试探哪些用户名存在
+    if not user or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+    if user.status != 1:
+        raise HTTPException(status_code=403, detail="账号已禁用")
+    return {"access_token": create_token(user), "token_type": "bearer", "user": user_out(user)}
+
+
+@router.get("/me", response_model=UserOut)
+def me(user: User = Depends(get_current_user)):
+    """获取当前登录用户的信息。
+
+    HTTP 方法与路径：GET /api/auth/me。
+    权限要求：任意已登录且未被禁用的角色（admin/manager/sales 均可）。
+    返回值：当前用户的 UserOut（含 role_code）。
+    """
+    return user_out(user)
+
+
+@router.put("/password")
+def change_password(body: PasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """修改当前登录用户自己的密码。
+
+    HTTP 方法与路径：PUT /api/auth/password。
+    权限要求：任意已登录角色，且只能改自己的密码（对象来自令牌，不接受指定用户）。
+    关键参数：body.old_password 原密码、body.new_password 新密码。
+    返回值：{"msg": "密码已修改"}；原密码不对返回 400。
+    """
+    # 先验原密码再改，防止令牌被他人拿到后直接篡改密码把账号锁死
+    if not verify_password(body.old_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="原密码错误")
+    # 只存哈希，不存明文
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+    return {"msg": "密码已修改"}
