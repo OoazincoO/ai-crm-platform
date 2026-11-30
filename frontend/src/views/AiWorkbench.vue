@@ -51,6 +51,12 @@
           <div class="block-title">邮件模板</div>
           <el-input v-for="(m, i) in script.email_templates" :key="i" :model-value="m" type="textarea"
             :rows="5" readonly class="mail" />
+          <!-- 结果动作（审计#21）：生成结果不再是断头路，可复制、可沉淀为跟进记录 -->
+          <div class="result-actions">
+            <el-button size="small" @click="copyText(script.talk_script, '话术')">复制话术</el-button>
+            <el-button size="small" @click="copyText([script.talk_script, ...script.email_templates].join('\n\n'), '话术与邮件')">复制话术+邮件</el-button>
+            <el-button v-if="scriptForm.customer_id" size="small" type="primary" @click="saveScriptAsFollow">存为该客户跟进记录</el-button>
+          </div>
         </div>
         <el-empty v-else description="填写场景与诉求后点击生成" :image-size="60" />
       </el-tab-pane>
@@ -106,6 +112,10 @@
             <el-descriptions-item label="存在问题">{{ weekly.problems }}</el-descriptions-item>
             <el-descriptions-item label="下周计划">{{ weekly.next_plan }}</el-descriptions-item>
           </el-descriptions>
+          <!-- 周报一键复制（审计#21） -->
+          <div class="result-actions">
+            <el-button size="small" @click="copyText(weeklyText(), '周报')">复制周报</el-button>
+          </div>
         </div>
         <el-empty v-else description="点击生成本周周报" :image-size="60" />
       </el-tab-pane>
@@ -127,6 +137,9 @@
               <div class="rec-name">{{ r.name }}</div>
               <div class="rec-price">{{ fmtMoney(r.price) }}</div>
               <div class="rec-reason">{{ r.reason }}</div>
+              <!-- 推荐一键建商机（审计#21）：带客户与建议标题跳商机页预填 -->
+              <el-button size="small" type="primary" plain style="margin-top: 8px"
+                @click="createOppFromRec(r)">新建商机</el-button>
             </el-card>
           </el-col>
         </el-row>
@@ -138,13 +151,15 @@
 
 <script setup>
 import { defineComponent, h, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { ElSelect, ElOption, ElTag } from 'element-plus'
-import { aiApi } from '../api'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElSelect, ElOption, ElTag } from 'element-plus'
+import { aiApi, customerApi } from '../api'
 import { fmtMoney, useCustomerOptions, useDeptMemberOptions } from '../utils/options'
 
 // 当前路由：用于读取从客户详情页带过来的 customer_id 查询参数
 const route = useRoute()
+// 路由实例：推荐卡「新建商机」跳转预填（审计#21）
+const router = useRouter()
 // 客户下拉数据与远程搜索方法（供下方 CustomerPicker 渲染选项，审计#30）
 const { customers, customerLoading, searchCustomers, loadCustomers, ensureCustomer } = useCustomerOptions()
 // 周报选人下拉（审计#23）：走本部门成员名单接口，manager 也能拿到本部门名单
@@ -239,6 +254,45 @@ async function runWeekly() {
   busy.weekly = true
   try { weekly.value = await aiApi.weeklyReport(weeklyUserId.value) } finally { busy.weekly = false }
 }
+// 复制文本到剪贴板（审计#21）：优先 Clipboard API，非安全上下文时退回 textarea+execCommand
+async function copyText(text, label) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    ElMessage.success(`${label}已复制`)
+  } catch {
+    ElMessage.error('复制失败，请手动选中文本复制')
+  }
+}
+// 把生成的话术存为该客户的一条跟进记录（审计#21）：让 AI 结果沉淀进业务流
+async function saveScriptAsFollow() {
+  if (!scriptForm.customer_id || !script.value) return
+  await customerApi.addFollow(scriptForm.customer_id, {
+    content: `【AI话术·${scriptForm.scene}】${script.value.talk_script}`, next_time: null
+  })
+  ElMessage.success('已存为该客户的跟进记录，可在客户详情查看')
+}
+// 把周报四段拼成可直接粘贴的纯文本（审计#21）
+function weeklyText() {
+  const w = weekly.value
+  return `${w.real_name} 的周报 · ${w.period}\n本周完成：${w.completed}\n业务进展：${w.progress}\n存在问题：${w.problems}\n下周计划：${w.next_plan}`
+}
+// 推荐卡一键建商机（审计#21）：带客户 id 与建议标题跳商机页，弹窗预填（审计#3 的 query 预填机制）
+function createOppFromRec(r) {
+  router.push({
+    path: '/opportunities',
+    query: { customer_id: recommendCustomer.value, title: `${r.name} 采购跟进` }
+  })
+}
+
 // 生成智能推荐：未选客户直接返回；按选中客户与 topN 请求推荐列表并保存
 async function runRecommend() {
   if (!recommendCustomer.value) return
@@ -275,4 +329,5 @@ onMounted(() => {
 .rec-price { color: #1677ff; font-size: 16px; margin-bottom: 6px; }
 .rec-reason { color: #606266; font-size: 13px; line-height: 1.6; }
 .hint { color: #909399; font-size: 13px; }
+.result-actions { margin-top: 10px; display: flex; gap: 8px; }
 </style>
