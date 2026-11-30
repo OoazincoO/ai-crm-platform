@@ -115,17 +115,19 @@ export const orderApi = {
 }
 
 // AI 接口：客户画像、话术生成、潜力识别、周报生成、智能推荐（结果带 source 区分大模型/规则模拟）
+// 超时单独放宽（审计#25）：真模型响应可能慢于普通接口，统一给 120 秒，避免被全局 30 秒先掐断误报失败
+const AI_TIMEOUT = { timeout: 120000 }
 export const aiApi = {
   // 生成客户画像：参数 customer_id 客户 id
-  profile: (customer_id) => data(http.post('/ai/profile', { customer_id })),
+  profile: (customer_id) => data(http.post('/ai/profile', { customer_id }, AI_TIMEOUT)),
   // 生成跟进话术与邮件模板：参数 body 含 customer_id、scene、demand 等
-  script: (body) => data(http.post('/ai/script', body)),
+  script: (body) => data(http.post('/ai/script', body, AI_TIMEOUT)),
   // 识别客户潜力：参数 customer_id 客户 id
-  potential: (customer_id) => data(http.post('/ai/potential', { customer_id })),
+  potential: (customer_id) => data(http.post('/ai/potential', { customer_id }, AI_TIMEOUT)),
   // 生成周报：参数 user_id 可选，不传时后端按当前登录用户生成
-  weeklyReport: (user_id) => data(http.post('/ai/weekly-report', user_id ? { user_id } : {})),
+  weeklyReport: (user_id) => data(http.post('/ai/weekly-report', user_id ? { user_id } : {}, AI_TIMEOUT)),
   // 智能推荐商品：参数 customer_id 客户 id、top_n 推荐数量（默认 3）
-  recommend: (customer_id, top_n = 3) => data(http.post('/ai/recommend', { customer_id, top_n }))
+  recommend: (customer_id, top_n = 3) => data(http.post('/ai/recommend', { customer_id, top_n }, AI_TIMEOUT))
 }
 
 // 管理接口：角色查询，以及用户、部门的增删改查（主要供管理员页面使用）

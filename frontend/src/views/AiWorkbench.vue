@@ -9,7 +9,7 @@
       <el-tab-pane label="客户画像" name="profile">
         <div class="toolbar">
           <CustomerPicker v-model="profileCustomer" />
-          <el-button type="primary" :loading="busy.profile" @click="runProfile">生成画像</el-button>
+          <el-button type="primary" :loading="busy.profile" @click="runProfile">{{ busy.profile ? '大模型生成中，请稍候…' : '生成画像' }}</el-button>
         </div>
         <div v-if="profile" class="result">
           <p><b>客户：</b>{{ profile.customer_name }}
@@ -43,7 +43,7 @@
           <el-form-item label="客户诉求">
             <el-input v-model="scriptForm.demand" placeholder="如：想降低获客成本" style="width: 240px" />
           </el-form-item>
-          <el-form-item><el-button type="primary" :loading="busy.script" @click="runScript">生成话术</el-button></el-form-item>
+          <el-form-item><el-button type="primary" :loading="busy.script" @click="runScript">{{ busy.script ? '大模型生成中，请稍候…' : '生成话术' }}</el-button></el-form-item>
         </el-form>
         <div v-if="script" class="result">
           <div class="block-title">跟进话术<SourceBadge :source="script.source" /></div>
@@ -65,7 +65,7 @@
       <el-tab-pane label="潜力识别" name="potential">
         <div class="toolbar">
           <CustomerPicker v-model="potentialCustomer" />
-          <el-button type="primary" :loading="busy.potential" @click="runPotential">识别潜力</el-button>
+          <el-button type="primary" :loading="busy.potential" @click="runPotential">{{ busy.potential ? '大模型生成中，请稍候…' : '识别潜力' }}</el-button>
         </div>
         <div v-if="potential" class="result">
           <el-row :gutter="16" align="middle">
@@ -102,7 +102,7 @@
             <el-option v-for="u in users" :key="u.id" :label="`${u.real_name}（${u.username}）`" :value="u.id" />
           </el-select>
           <span v-else class="hint">生成当前登录用户的本周周报</span>
-          <el-button type="primary" :loading="busy.weekly" @click="runWeekly">生成周报</el-button>
+          <el-button type="primary" :loading="busy.weekly" @click="runWeekly">{{ busy.weekly ? '大模型生成中，请稍候…' : '生成周报' }}</el-button>
         </div>
         <div v-if="weekly" class="result">
           <h3>{{ weekly.real_name }} 的周报 · {{ weekly.period }}<SourceBadge :source="weekly.source" /></h3>
@@ -125,7 +125,7 @@
         <div class="toolbar">
           <CustomerPicker v-model="recommendCustomer" />
           <el-input-number v-model="topN" :min="1" :max="10" />
-          <el-button type="primary" :loading="busy.recommend" @click="runRecommend">生成推荐</el-button>
+          <el-button type="primary" :loading="busy.recommend" @click="runRecommend">{{ busy.recommend ? '大模型生成中，请稍候…' : '生成推荐' }}</el-button>
         </div>
         <div v-if="recommend" class="result" style="margin-bottom: 4px">
           推荐结果<SourceBadge :source="recommend.source" />
