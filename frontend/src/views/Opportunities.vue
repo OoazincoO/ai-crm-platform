@@ -9,6 +9,8 @@
           <el-radio-button value="list">列表视图</el-radio-button>
         </el-radio-group>
         <span class="spacer" />
+        <!-- 列表终态过滤开关（审计#10）：默认隐藏已成交/流失，打开后显示全部 -->
+        <el-switch v-if="viewMode === 'list'" v-model="showClosed" active-text="显示已关闭" />
         <span class="hint">共 {{ rows.length }} 个商机 · 预计金额 {{ fmtMoney(totalAmount) }}</span>
         <el-button type="primary" @click="openCreate">新建商机</el-button>
       </div>
@@ -30,18 +32,19 @@
         </div>
       </div>
 
-      <!-- 列表视图 -->
-      <el-table v-else :data="rows" v-loading="loading" stripe>
+      <!-- 列表视图（默认过滤终态，审计#10） -->
+      <el-table v-else :data="displayRows" v-loading="loading" stripe>
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="title" label="商机标题" min-width="180" />
         <el-table-column label="客户" width="130">
           <template #default="{ row }">{{ customerName(row.customer_id) }}</template>
         </el-table-column>
-        <el-table-column label="阶段" width="150">
+        <el-table-column label="阶段" width="170">
           <template #default="{ row }">
             <el-select :model-value="row.stage" size="small" @change="(s) => onStageChange(row, s)">
               <el-option v-for="s in OPP_STAGES" :key="s" :label="s" :value="s" />
             </el-select>
+            <div v-if="row.stage === '流失' && row.lose_reason" class="lose-reason">流失原因：{{ row.lose_reason }}</div>
           </template>
         </el-table-column>
         <el-table-column label="金额" width="120">
@@ -78,6 +81,9 @@
         <el-form-item label="成交概率%">
           <el-slider v-model="form.probability" :min="0" :max="100" show-input />
         </el-form-item>
+        <el-form-item v-if="form.stage === '流失'" label="流失原因">
+          <el-input v-model="form.lose_reason" placeholder="选填，如：预算不足 / 选了竞品" />
+        </el-form-item>
         <el-form-item label="预计成交">
           <el-date-picker v-model="form.expected_close_date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
@@ -102,6 +108,11 @@ const rows = ref([])
 const loading = ref(false)
 // 当前视图模式：board 看板视图 / list 列表视图
 const viewMode = ref('board')
+// 列表是否显示已关闭（成交/流失）商机（审计#10），默认不显示
+const showClosed = ref(false)
+// 列表视图实际展示行：默认过滤终态，打开 showClosed 后显示全部
+const displayRows = computed(() =>
+  showClosed.value ? rows.value : rows.value.filter((o) => !['成交', '流失'].includes(o.stage)))
 // 是否显示商机新建/编辑弹窗
 const dialog = ref(false)
 // 商机表单对象（新建/编辑共用，含 id 表示编辑）
@@ -130,10 +141,23 @@ async function load() {
     loading.value = false
   }
 }
-// 推进商机阶段：阶段未变直接返回；调用专用接口后用返回值更新该行（概率由后端自动调整）并提示
+// 推进商机阶段：阶段未变直接返回；推进到「流失」时先弹窗可选填流失原因（审计#10），
+// 取消弹窗则不推进；调用专用接口后用返回值更新该行（概率由后端自动调整）并提示
 async function onStageChange(row, stage) {
   if (stage === row.stage) return
-  const updated = await opportunityApi.updateStage(row.id, stage)
+  let loseReason = null
+  if (stage === '流失') {
+    try {
+      const { value } = await ElMessageBox.prompt('可填写流失原因（选填，直接确认也可）', '商机流失', {
+        confirmButtonText: '确认流失', cancelButtonText: '取消',
+        inputPlaceholder: '如：预算不足 / 选了竞品 / 需求取消'
+      })
+      loseReason = value || null
+    } catch {
+      return // 取消则不推进，下拉会随行数据自动回弹
+    }
+  }
+  const updated = await opportunityApi.updateStage(row.id, stage, undefined, loseReason)
   Object.assign(row, updated)
   ElMessage.success(`商机已推进到「${stage}」，概率自动调整为 ${updated.probability}%`)
 }
@@ -141,7 +165,7 @@ async function onStageChange(row, stage) {
 function resetForm(src = {}) {
   Object.assign(form, {
     id: null, customer_id: null, title: '', stage: '初次接触',
-    amount: 0, probability: 10, expected_close_date: null, ...src
+    amount: 0, probability: 10, lose_reason: null, expected_close_date: null, ...src
   })
 }
 // 打开新建商机弹窗
@@ -159,6 +183,7 @@ async function onSave() {
   const body = {
     customer_id: form.customer_id, title: form.title, stage: form.stage,
     amount: form.amount, probability: form.probability,
+    lose_reason: form.stage === '流失' ? (form.lose_reason || null) : null,
     expected_close_date: form.expected_close_date || null
   }
   if (form.id) await opportunityApi.update(form.id, body)
@@ -192,4 +217,5 @@ onMounted(() => {
 .board-card { background: #fff; border-radius: 6px; padding: 10px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .board-title { font-weight: 600; margin-bottom: 4px; }
 .board-meta { color: #606266; font-size: 13px; }
+.lose-reason { color: #f56c6c; font-size: 12px; margin-top: 4px; }
 </style>

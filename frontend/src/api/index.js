@@ -79,9 +79,9 @@ export const opportunityApi = {
   create: (body) => data(http.post('/opportunities', body)),
   // 按 id 更新商机：参数 id、body
   update: (id, body) => data(http.put(`/opportunities/${id}`, body)),
-  // 推进商机阶段：参数 id、stage 新阶段、probability 成交概率（可由后端自动调整）
-  updateStage: (id, stage, probability) =>
-    data(http.put(`/opportunities/${id}/stage`, { stage, probability })),
+  // 推进商机阶段：参数 id、stage 新阶段、probability 成交概率（可由后端自动调整）、lose_reason 流失原因（审计#10，推进到流失时传）
+  updateStage: (id, stage, probability, lose_reason) =>
+    data(http.put(`/opportunities/${id}/stage`, { stage, probability, lose_reason })),
   // 按 id 删除商机
   remove: (id) => data(http.delete(`/opportunities/${id}`))
 }
