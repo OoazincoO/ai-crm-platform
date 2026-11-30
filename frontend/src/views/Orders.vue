@@ -60,7 +60,8 @@
         </el-form-item>
         <el-form-item label="商品" required>
           <el-select v-model="form.product_id" filterable style="width: 100%">
-            <el-option v-for="p in products" :key="p.id" :label="`${p.name} · ${fmtMoney(p.price)}`" :value="p.id" />
+            <!-- 下单下拉只列在售商品（审计#14）；商品名展示仍用全量 products 映射 -->
+            <el-option v-for="p in orderableProducts" :key="p.id" :label="`${p.name} · ${fmtMoney(p.price)}`" :value="p.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="数量">
@@ -102,7 +103,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { orderApi } from '../api'
 import { ORDER_STATUSES, PAY_METHODS, fmtMoney, fmtTime, useCustomerOptions, useProductOptions } from '../utils/options'
@@ -129,6 +130,9 @@ const payForm = reactive({ amount: 0, method: '银行转账', remark: '' })
 const { customers, loadCustomers } = useCustomerOptions()
 // 商品下拉数据与加载方法（用于显示商品名与新建订单选商品）
 const { products, loadProducts } = useProductOptions()
+
+// 可下单商品（审计#14）：仅在售（status===1），与后端禁下单校验口径一致
+const orderableProducts = computed(() => products.value.filter((p) => p.status === 1))
 
 // 根据客户 id 查找客户姓名，找不到时返回 #id
 function customerName(id) {

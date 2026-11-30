@@ -104,6 +104,9 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
     product = db.get(Product, body.product_id)
     if not product:
         raise HTTPException(status_code=400, detail="商品不存在")
+    # 下架商品禁下单（审计#14）：status 非 1 视为下架，与 AI 推荐只推在售商品的口径统一
+    if product.status != 1:
+        raise HTTPException(status_code=400, detail=f"商品「{product.name}」已下架，不能下单")
     owner_id = body.owner_id or user.id
     owner = db.get(User, owner_id)
     o = Order(
