@@ -140,8 +140,8 @@ import { fmtMoney, useCustomerOptions, useDeptMemberOptions } from '../utils/opt
 
 // 当前路由：用于读取从客户详情页带过来的 customer_id 查询参数
 const route = useRoute()
-// 客户下拉数据与加载方法（供下方 CustomerPicker 渲染选项）
-const { customers, loadCustomers } = useCustomerOptions()
+// 客户下拉数据与远程搜索方法（供下方 CustomerPicker 渲染选项，审计#30）
+const { customers, customerLoading, searchCustomers, loadCustomers, ensureCustomer } = useCustomerOptions()
 // 周报选人下拉（审计#23）：走本部门成员名单接口，manager 也能拿到本部门名单
 const { members: users, loadMembers: loadUsers } = useDeptMemberOptions()
 
@@ -154,7 +154,10 @@ const CustomerPicker = defineComponent({
       modelValue: props.modelValue,
       clearable: props.clearable,
       filterable: true,
-      placeholder: '请选择客户',
+      remote: true, // 远程搜索（审计#30）：输入关键词调列表接口，不再受前 100 条限制
+      remoteMethod: searchCustomers,
+      loading: customerLoading.value,
+      placeholder: '输入姓名/公司搜索客户',
       style: 'width: 240px',
       'onUpdate:modelValue': (v) => emit('update:modelValue', v)
     }, () => customers.value.map((c) =>
@@ -225,7 +228,7 @@ async function runRecommend() {
   try { recommend.value = await aiApi.recommend(recommendCustomer.value, topN.value) } finally { busy.recommend = false }
 }
 
-// 页面挂载：加载客户/用户下拉；若路由带 customer_id 参数，则预填到画像、潜力、推荐与话术四处
+// 页面挂载：加载客户/成员下拉；若路由带 customer_id 参数，则预填到画像、潜力、推荐与话术四处
 onMounted(() => {
   loadCustomers()
   loadUsers()
@@ -235,6 +238,7 @@ onMounted(() => {
     potentialCustomer.value = cid
     recommendCustomer.value = cid
     scriptForm.customer_id = cid
+    ensureCustomer(cid) // 远程搜索模式下把预填客户并入选项，保证下拉回显姓名（审计#30）
   }
 })
 </script>

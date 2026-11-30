@@ -67,7 +67,9 @@
     <el-dialog v-model="dialog" :title="form.id ? '编辑商机' : '新建商机'" width="540px">
       <el-form :model="form" label-width="90px">
         <el-form-item label="客户" required>
-          <el-select v-model="form.customer_id" filterable style="width: 100%">
+          <!-- 客户下拉改远程搜索（审计#30）：输入关键词按需查询，不再受前 100 条限制 -->
+          <el-select v-model="form.customer_id" filterable remote :remote-method="searchCustomers"
+            :loading="customerLoading" placeholder="输入姓名/公司搜索客户" style="width: 100%">
             <el-option v-for="c in customers" :key="c.id" :label="`${c.name}（${c.company || ''}）`" :value="c.id" />
           </el-select>
         </el-form-item>
@@ -117,8 +119,8 @@ const displayRows = computed(() =>
 const dialog = ref(false)
 // 商机表单对象（新建/编辑共用，含 id 表示编辑）
 const form = reactive({})
-// 客户下拉数据与加载方法（用于显示客户名与表单选客户）
-const { customers, loadCustomers } = useCustomerOptions()
+// 客户下拉数据与远程搜索方法（用于显示客户名与表单选客户，审计#30）
+const { customers, customerLoading, searchCustomers, loadCustomers, ensureCustomer } = useCustomerOptions()
 
 // 全部商机的预计金额合计
 const totalAmount = computed(() => rows.value.reduce((s, o) => s + (o.amount || 0), 0))

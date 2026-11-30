@@ -62,7 +62,9 @@
     <el-dialog v-model="dialog" title="新建订单" width="520px">
       <el-form :model="form" label-width="80px">
         <el-form-item label="客户" required>
-          <el-select v-model="form.customer_id" filterable style="width: 100%">
+          <!-- 客户下拉改远程搜索（审计#30） -->
+          <el-select v-model="form.customer_id" filterable remote :remote-method="searchCustomers"
+            :loading="customerLoading" placeholder="输入姓名/公司搜索客户" style="width: 100%">
             <el-option v-for="c in customers" :key="c.id" :label="`${c.name}（${c.company || ''}）`" :value="c.id" />
           </el-select>
         </el-form-item>
@@ -138,8 +140,8 @@ const currentOrder = ref(null)
 const payments = ref([])
 // 新增回款表单：amount 金额、method 方式（默认银行转账）、remark 备注
 const payForm = reactive({ amount: 0, method: '银行转账', remark: '' })
-// 客户下拉数据与加载方法（用于显示客户名与新建订单选客户）
-const { customers, loadCustomers } = useCustomerOptions()
+// 客户下拉数据与远程搜索方法（用于显示客户名与新建订单选客户，审计#30）
+const { customers, customerLoading, searchCustomers, loadCustomers, ensureCustomer } = useCustomerOptions()
 // 商品下拉数据与加载方法（用于显示商品名与新建订单选商品）
 const { products, loadProducts } = useProductOptions()
 
