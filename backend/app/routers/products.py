@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Product, User
+from ..models import Order, Product, User
 from ..schemas import ProductIn, ProductOut
 from ..security import get_current_user, require_roles
 
@@ -78,16 +78,22 @@ def update_product(pid: int, body: ProductIn, db: Session = Depends(get_db), _: 
 
 @router.delete("/{pid}")
 def delete_product(pid: int, db: Session = Depends(get_db), _: User = Depends(write_roles)):
-    """删除商品。
+    """删除商品（带订单引用校验，审计#16）。
 
     HTTP 方法与路径：DELETE /api/products/{pid}。
     权限要求：仅 admin、manager。
+    删除前校验：订单只存 product_id，商品被删后历史订单会显示成
+    「#id」无名氏——只要有订单引用过该商品就拒绝删除（400），并提示
+    改用「下架」（status=0）保留历史可读性。
     返回值：{"msg": "已删除"}；商品不存在返回 404。
-    注意：删除前没有检查该商品是否已被订单引用（以代码实际为准）。
     """
     p = db.get(Product, pid)
     if not p:
         raise HTTPException(status_code=404, detail="商品不存在")
+    n_orders = db.query(Order).filter(Order.product_id == pid).count()
+    if n_orders:
+        raise HTTPException(status_code=400,
+                            detail=f"商品「{p.name}」已被 {n_orders} 笔订单引用，不能删除；如不再售卖请改为下架")
     db.delete(p)
     db.commit()
     return {"msg": "已删除"}

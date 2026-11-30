@@ -100,9 +100,9 @@ async function onSave() {
   dialog.value = false
   load()
 }
-// 删除商品：先弹确认框，确认后调用删除接口并刷新列表
+// 删除商品：先弹确认框（提示被订单引用时应改下架），确认后调用删除接口并刷新列表
 async function onDelete(row) {
-  await ElMessageBox.confirm(`确定删除商品「${row.name}」吗？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`确定删除商品「${row.name}」吗？若已被订单引用，后端会拒绝删除并提示改为下架。`, '提示', { type: 'warning' })
   await productApi.remove(row.id)
   ElMessage.success('已删除')
   load()
