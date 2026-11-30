@@ -205,6 +205,7 @@ class OrderOut(BaseModel):
     quantity: int  # 购买数量
     amount: float  # 订单总金额（元）
     paid_amount: float = 0  # 后端聚合回款表得出，避免前端逐单查回款
+    unpaid_amount: float = 0  # 未回款额 = amount - paid_amount（审计#12），后端一并算出供列表展示与部分回款标识
     status: str  # 订单状态：待付款/已付款/已完成/已取消
     created_at: Optional[datetime] = None  # 下单时间
 

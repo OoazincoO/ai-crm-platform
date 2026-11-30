@@ -51,13 +51,15 @@ def _paid_map(db: Session, order_ids) -> dict:
 
 
 def _out(db: Session, o: Order) -> OrderOut:
-    """把单笔订单转成 OrderOut 并回填已回款金额。
+    """把单笔订单转成 OrderOut 并回填已回款/未回款金额。
 
     paid_amount 不落在订单表上，而是每次都从 Payment 表聚合，
-    保证新增回款后立刻反映、且不会与回款明细对不上。
+    保证新增回款后立刻反映、且不会与回款明细对不上；
+    unpaid_amount（审计#12）= 订单金额 - 已回款，随同一口径算出。
     """
     out = OrderOut.model_validate(o)
     out.paid_amount = _paid_map(db, [o.id]).get(o.id, 0.0)
+    out.unpaid_amount = round(o.amount - out.paid_amount, 2)
     return out
 
 
@@ -81,6 +83,7 @@ def list_orders(status: str = "", db: Session = Depends(get_db), user: User = De
     for o in items:
         out = OrderOut.model_validate(o)
         out.paid_amount = paid.get(o.id, 0.0)
+        out.unpaid_amount = round(o.amount - out.paid_amount, 2)  # 未回款额（审计#12）
         out_items.append(out)
     return {"total": len(items), "items": out_items}
 

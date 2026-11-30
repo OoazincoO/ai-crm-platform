@@ -23,8 +23,15 @@
       <el-table-column label="金额" width="120">
         <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
       </el-table-column>
-      <el-table-column label="已回款" width="120">
-        <template #default="{ row }">{{ fmtMoney(row.paid_amount || 0) }}</template>
+      <el-table-column label="已回款" width="150">
+        <template #default="{ row }">
+          {{ fmtMoney(row.paid_amount || 0) }}
+          <!-- 部分回款标识（审计#12）：已回一部分但未付清时标出 -->
+          <el-tag v-if="(row.paid_amount || 0) > 0 && (row.unpaid_amount || 0) > 0" size="small" type="warning">部分回款</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="未回款" width="120">
+        <template #default="{ row }">{{ fmtMoney(row.unpaid_amount || 0) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="140">
         <template #default="{ row }">
