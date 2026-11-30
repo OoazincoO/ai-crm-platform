@@ -99,7 +99,7 @@
       </el-form>
       <template #footer>
         <el-button @click="userDialog = false">取消</el-button>
-        <el-button type="primary" @click="onUserSave">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="onUserSave">保存</el-button>
       </template>
     </el-dialog>
 
@@ -120,7 +120,7 @@
       </el-form>
       <template #footer>
         <el-button @click="deptDialog = false">取消</el-button>
-        <el-button type="primary" @click="onDeptSave">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="onDeptSave">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -141,6 +141,8 @@ const users = ref([])
 const depts = ref([])
 // 角色列表数据
 const roles = ref([])
+// 保存中状态（审计#29）：用户/部门保存共用，防重复提交
+const saving = ref(false)
 // 是否显示用户新建/编辑弹窗
 const userDialog = ref(false)
 // 是否显示部门新建/编辑弹窗
@@ -190,6 +192,9 @@ function openUserEdit(row) {
 }
 // 保存用户：组装请求体（空的可选字段转 null、密码非空才带上），有 id 走更新、无 id 走新建，成功后关弹窗并刷新列表
 async function onUserSave() {
+  if (saving.value) return
+  saving.value = true
+  try {
   const body = {
     username: userForm.username, real_name: userForm.real_name, role_id: userForm.role_id,
     dept_id: userForm.dept_id || null, phone: userForm.phone || null,
@@ -201,6 +206,9 @@ async function onUserSave() {
   ElMessage.success('已保存')
   userDialog.value = false
   loadAll()
+  } finally {
+    saving.value = false
+  }
 }
 // 删除用户：先弹确认框，确认后调用删除接口并刷新列表
 async function onUserDelete(row) {
@@ -222,12 +230,18 @@ function openDeptEdit(row) {
 }
 // 保存部门：组装请求体（负责人/上级部门为空时转 null），有 id 走更新、无 id 走新建，成功后关弹窗并刷新列表
 async function onDeptSave() {
-  const body = { name: deptForm.name, manager_id: deptForm.manager_id || null, parent_id: deptForm.parent_id || null }
-  if (deptForm.id) await adminApi.updateDept(deptForm.id, body)
-  else await adminApi.createDept(body)
-  ElMessage.success('已保存')
-  deptDialog.value = false
-  loadAll()
+  if (saving.value) return
+  saving.value = true
+  try {
+    const body = { name: deptForm.name, manager_id: deptForm.manager_id || null, parent_id: deptForm.parent_id || null }
+    if (deptForm.id) await adminApi.updateDept(deptForm.id, body)
+    else await adminApi.createDept(body)
+    ElMessage.success('已保存')
+    deptDialog.value = false
+    loadAll()
+  } finally {
+    saving.value = false
+  }
 }
 // 删除部门：先弹确认框，确认后调用删除接口并刷新列表
 async function onDeptDelete(row) {

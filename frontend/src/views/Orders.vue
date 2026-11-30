@@ -81,7 +81,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" @click="onCreate">创建</el-button>
+        <el-button type="primary" :loading="saving" @click="onCreate">创建</el-button>
       </template>
     </el-dialog>
 
@@ -106,7 +106,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="备注"><el-input v-model="payForm.remark" /></el-form-item>
-        <el-button type="primary" @click="onAddPayment">添加回款</el-button>
+        <el-button type="primary" :loading="paySaving" @click="onAddPayment">添加回款</el-button>
       </el-form>
     </el-drawer>
   </div>
@@ -133,6 +133,9 @@ const loading = ref(false)
 const statusFilter = ref('')
 // 是否显示新建订单弹窗
 const dialog = ref(false)
+// 创建/登记回款中状态（审计#29）：防重复提交
+const saving = ref(false)
+const paySaving = ref(false)
 // 新建订单表单：customer_id 客户、product_id 商品、quantity 数量（金额由后端计算）
 const form = reactive({ customer_id: null, product_id: null, quantity: 1 })
 // 是否显示回款记录抽屉
@@ -187,10 +190,16 @@ async function onDelete(row) {
 }
 // 创建订单：提交客户/商品/数量，成功后关弹窗并刷新列表
 async function onCreate() {
-  await orderApi.create({ customer_id: form.customer_id, product_id: form.product_id, quantity: form.quantity })
-  ElMessage.success('订单已创建')
-  dialog.value = false
-  load()
+  if (saving.value) return
+  saving.value = true
+  try {
+    await orderApi.create({ customer_id: form.customer_id, product_id: form.product_id, quantity: form.quantity })
+    ElMessage.success('订单已创建')
+    dialog.value = false
+    load()
+  } finally {
+    saving.value = false
+  }
 }
 // 修改订单状态：调用接口后用返回值更新该行并提示
 async function onStatusChange(row, status) {
@@ -207,12 +216,18 @@ async function openPayments(row) {
 }
 // 新增回款：提交回款表单（备注为空转 null），成功后刷新回款列表与订单列表
 async function onAddPayment() {
-  await orderApi.addPayment(currentOrder.value.id, {
-    amount: payForm.amount, method: payForm.method, remark: payForm.remark || null
-  })
-  ElMessage.success('回款已记录')
-  payments.value = await orderApi.payments(currentOrder.value.id)
-  load() // 刷新列表，paid_amount 由后端重新聚合
+  if (paySaving.value) return
+  paySaving.value = true
+  try {
+    await orderApi.addPayment(currentOrder.value.id, {
+      amount: payForm.amount, method: payForm.method, remark: payForm.remark || null
+    })
+    ElMessage.success('回款已记录')
+    payments.value = await orderApi.payments(currentOrder.value.id)
+    load() // 刷新列表，paid_amount 由后端重新聚合
+  } finally {
+    paySaving.value = false
+  }
 }
 
 // 页面挂载后加载订单列表与客户、商品下拉；带 customer_id 跳转过来时预填并直接打开新建弹窗（审计#3）

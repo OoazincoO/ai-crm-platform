@@ -44,7 +44,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" @click="onSave">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -62,6 +62,8 @@ const rows = ref([])
 const loading = ref(false)
 // 是否显示商品新建/编辑弹窗
 const dialog = ref(false)
+// 保存中状态（审计#29）：防重复提交
+const saving = ref(false)
 // 商品表单对象（新建/编辑共用，含 id 表示编辑）
 const form = reactive({})
 
@@ -90,6 +92,9 @@ function openEdit(row) {
 }
 // 保存商品：组装请求体（分类/描述为空转 null），有 id 走更新、无 id 走新建，成功后关弹窗并刷新列表
 async function onSave() {
+  if (saving.value) return
+  saving.value = true
+  try {
   const body = {
     name: form.name, category: form.category || null, price: form.price,
     description: form.description || null, status: form.status
@@ -99,6 +104,9 @@ async function onSave() {
   ElMessage.success('已保存')
   dialog.value = false
   load()
+  } finally {
+    saving.value = false
+  }
 }
 // 删除商品：先弹确认框（提示被订单引用时应改下架），确认后调用删除接口并刷新列表
 async function onDelete(row) {
