@@ -99,7 +99,9 @@ async def import_customers(file: UploadFile = File(...),
                            db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """按模板列（姓名/公司/电话/邮箱/行业/等级/来源/标签）批量导入客户。
 
-    导入的客户负责人一律为当前用户；姓名为空的行跳过并记入 errors。
+    导入的客户负责人一律为当前用户；姓名为空的行跳过并记入 errors；
+    按「姓名+公司+电话」判重（审计#6）：与库中已有客户或本文件前面
+    行重复的，跳过并在 errors 里列明行号与原因，避免导出再导入翻倍造数。
     """
     from openpyxl import load_workbook
 
@@ -127,6 +129,10 @@ async def import_customers(file: UploadFile = File(...),
         return str(v).strip() if v is not None and str(v).strip() else None
 
     created, errors = 0, []
+    # 判重键集合（审计#6）：先装入全库已有客户的「姓名+公司+电话」，
+    # 导入过程中每成功一行也加入，同一文件内的重复行同样能拦下
+    seen_keys = {(c.name, c.company or "", c.phone or "")
+                 for c in db.query(Customer).all()}
     # 数据从第 2 行开始（第 1 行是表头），行号按 Excel 实际行号报给用户便于定位
     for r_idx, row in enumerate(rows[1:], start=2):
         # 整行空白直接跳过，不计入错误（模板尾部常有空行）
@@ -137,6 +143,12 @@ async def import_customers(file: UploadFile = File(...),
         if not name:
             errors.append({"row": r_idx, "reason": "姓名为空"})
             continue
+        # 判重（审计#6）：姓名+公司+电话三者全同视为同一客户，跳过并列明
+        key = (name, cell(row, "公司") or "", cell(row, "电话") or "")
+        if key in seen_keys:
+            errors.append({"row": r_idx, "reason": f"重复客户：{name}（姓名+公司+电话已存在）"})
+            continue
+        seen_keys.add(key)
         # 标签兼容英文逗号与中文顿号两种分隔写法，统一拆成数组
         tags_raw = cell(row, "标签") or ""
         tags = [t.strip() for t in tags_raw.replace(",", "、").split("、") if t.strip()]
