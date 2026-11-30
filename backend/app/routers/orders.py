@@ -170,18 +170,33 @@ def list_payments(oid: int, db: Session = Depends(get_db), user: User = Depends(
 
 @router.post("/{oid}/payments", response_model=PaymentOut)
 def add_payment(oid: int, body: PaymentIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """给某订单新增一笔回款记录。
+    """给某订单新增一笔回款记录（回款三连校验，审计#11）。
 
     HTTP 方法与路径：POST /api/orders/{oid}/payments。
     权限要求：任意已登录角色，且订单须在其可见范围内，否则返回 404。
     关键参数：body 为 PaymentIn（金额等回款字段）。
+    校验（paid_amount 是看板/提醒/AI 的共同口径，必须在写入侧守住）：
+    1. 金额为正——由 PaymentIn.amount 的 gt=0 在 schema 层拦截（422）；
+    2. 终态订单（已完成/已取消）禁止再登记回款（400）；
+    3. 累计已回款 + 本次金额不得超过订单金额（400，detail 给出剩余应收）。
+    回款联动（审计#12）：登记后累计回款达到订单金额且订单仍为「待付款」
+    时，自动流转到「已付款」，避免钱已付清还天天被待付款提醒催。
     返回值：新建的 PaymentOut。
-    说明：回款只落明细表，订单的已回款金额在读取时由 _paid_map 聚合得出；
-    本接口不校验累计回款是否超过订单金额、也不联动订单状态（以代码实际为准）。
     """
-    get_visible_order(db, user, oid)
+    o = get_visible_order(db, user, oid)
+    if o.status in ("已完成", "已取消"):
+        raise HTTPException(status_code=400, detail=f"订单已是「{o.status}」终态，不能再登记回款")
+    paid = _paid_map(db, [oid]).get(oid, 0.0)
+    remaining = round(o.amount - paid, 2)
+    if round(paid + body.amount, 2) > o.amount:
+        raise HTTPException(status_code=400,
+                            detail=f"回款超额：订单金额 {o.amount} 元，已回款 {paid} 元，剩余应收 {remaining} 元，本次最多可登记 {remaining} 元")
     p = Payment(order_id=oid, **body.model_dump())
     db.add(p)
     db.commit()
     db.refresh(p)
+    # 回款联动（审计#12）：付清且仍待付款 → 自动流转「已付款」（合法流转方向）
+    if o.status == "待付款" and round(paid + body.amount, 2) >= o.amount:
+        o.status = "已付款"
+        db.commit()
     return p

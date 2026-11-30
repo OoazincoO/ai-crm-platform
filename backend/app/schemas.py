@@ -8,7 +8,7 @@ models.py 的 ORM 对象转换输出，并借此控制返回字段——例如 U
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoginIn(BaseModel):
@@ -189,7 +189,7 @@ class OrderIn(BaseModel):
     """
     customer_id: int  # 下单客户 id
     product_id: int  # 购买的产品 id
-    quantity: int = 1  # 购买数量
+    quantity: int = Field(default=1, ge=1)  # 购买数量：至少 1（审计#13，杜绝负数量生成负金额订单）
     owner_id: Optional[int] = None  # 负责人 id，为空时由后端默认设为当前登录用户
 
 
@@ -216,7 +216,7 @@ class OrderStatusIn(BaseModel):
 
 class PaymentIn(BaseModel):
     """新增回款请求体：给某笔订单登记一笔收款时提交。"""
-    amount: float  # 本次回款金额（元）
+    amount: float = Field(gt=0)  # 本次回款金额（元）：必须为正数（审计#11，负数/零在 schema 层即 422）
     method: str = "银行转账"  # 收款方式，默认银行转账
     remark: Optional[str] = None  # 备注（选填）
 
