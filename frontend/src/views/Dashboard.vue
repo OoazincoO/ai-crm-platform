@@ -13,9 +13,10 @@
 
     <!-- 待办提醒（加分项：跟进到期 / 商机预计成交 / 待付款订单） -->
     <div class="page-card" style="margin-bottom: 16px">
-      <div class="card-title">待办提醒（共 {{ reminders.length }} 条）</div>
+      <div class="card-title">待办提醒（共 {{ reminders.length }} 条）<span class="click-hint">点击任意一行直达处理</span></div>
       <el-empty v-if="!reminders.length" description="暂无待办提醒" :image-size="60" />
-      <el-table v-else :data="reminders" size="small" stripe>
+      <!-- 提醒整行可点击（审计#17）：按 type + related_id 直达对应详情/页面 -->
+      <el-table v-else :data="reminders" size="small" stripe class="reminder-table" @row-click="onReminderClick">
         <el-table-column label="类型" width="110">
           <template #default="{ row }">
             <el-tag size="small" :type="row.type === 'follow' ? 'warning' : row.type === 'opportunity' ? 'success' : 'danger'">
@@ -83,10 +84,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Chart from '../components/Chart.vue'
 import { reminderApi, statsApi } from '../api'
 import { fmtMoney, fmtRate } from '../utils/options'
 
+// 路由实例：提醒行点击跳转（审计#17）
+const router = useRouter()
 // 页面加载状态
 const loading = ref(false)
 // 个人业绩数据（客户数、订单数、销售额、成交数与转化率）
@@ -159,6 +163,14 @@ const deptOption = computed(() => ({
   }]
 }))
 
+// 提醒行点击跳转（审计#17）：后端每条提醒都带 related_id——
+// follow 的 related_id 是客户 id → 客户详情；opportunity 是商机 id、unpaid_order 是订单 id → 对应管理页
+function onReminderClick(row) {
+  if (row.type === 'follow') router.push(`/customers/${row.related_id}`)
+  else if (row.type === 'opportunity') router.push('/opportunities')
+  else if (row.type === 'unpaid_order') router.push('/orders')
+}
+
 // 页面挂载：并行拉取个人/转化/部门/阶段/趋势五项统计与待办提醒（提醒接口失败时降级为空列表），分别填入对应状态
 onMounted(async () => {
   loading.value = true
@@ -187,5 +199,7 @@ onMounted(async () => {
 .stat-label { color: #909399; font-size: 13px; margin-bottom: 8px; }
 .stat-value { font-size: 22px; font-weight: 600; color: #1677ff; }
 .card-title { font-weight: 600; margin-bottom: 8px; }
+.click-hint { color: #909399; font-size: 12px; font-weight: 400; margin-left: 8px; }
+.reminder-table :deep(.el-table__row) { cursor: pointer; }
 .rate-line { color: #606266; font-size: 13px; text-align: center; }
 </style>
