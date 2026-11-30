@@ -3,7 +3,7 @@
   <div v-loading="loading">
     <!-- 个人业绩指标卡 -->
     <el-row :gutter="16">
-      <el-col :span="6" v-for="card in cards" :key="card.label">
+      <el-col :xs="24" :sm="12" :md="6" :span="6" v-for="card in cards" :key="card.label">
         <div class="stat-card">
           <div class="stat-label">{{ card.label }}</div>
           <div class="stat-value">{{ card.value }}</div>
@@ -38,7 +38,7 @@
 
     <!-- 图表区第一行：转化漏斗 + 商机阶段分布饼图 -->
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :xs="24" :sm="24" :lg="12" :span="12">
         <div class="page-card">
           <div class="card-title">转化漏斗（客户 → 商机 → 成交）</div>
           <Chart :option="funnelOption" />
@@ -48,7 +48,7 @@
           </div>
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="24" :lg="12" :span="12">
         <div class="page-card">
           <div class="card-title">商机阶段分布</div>
           <Chart :option="stageOption" />
@@ -58,13 +58,13 @@
 
     <!-- 图表区第二行：月度趋势（柱+线双轴） + 部门业绩柱状图与成员明细表 -->
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :xs="24" :sm="24" :lg="12" :span="12">
         <div class="page-card">
           <div class="card-title">月度趋势（近 6 个月销售额 / 新增商机）</div>
           <Chart :option="trendOption" />
         </div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="24" :lg="12" :span="12">
         <div class="page-card">
           <div class="card-title">部门业绩（总销售额 {{ fmtMoney(department.total_sales) }}）</div>
           <Chart :option="deptOption" />

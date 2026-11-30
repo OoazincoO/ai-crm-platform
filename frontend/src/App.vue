@@ -28,4 +28,9 @@ html, body, #app {
 }
 /* 工具栏占位弹簧：将后续元素推到右侧 */
 .toolbar .spacer { flex: 1; }
+/* 移动端基本适配（审计#28）：卡片内边距收紧；表格容器允许横向滚动，避免小屏挤压变形 */
+@media (max-width: 768px) {
+  .page-card { padding: 10px; }
+  .el-table { overflow-x: auto; }
+}
 </style>
