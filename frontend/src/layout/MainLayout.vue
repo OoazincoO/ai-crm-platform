@@ -12,7 +12,7 @@
         <el-menu-item index="/products"><el-icon><Goods /></el-icon><span>商品管理</span></el-menu-item>
         <el-menu-item index="/orders"><el-icon><List /></el-icon><span>订单管理</span></el-menu-item>
         <el-menu-item index="/ai"><el-icon><MagicStick /></el-icon><span>AI 工作台</span></el-menu-item>
-        <el-menu-item v-if="auth.isAdmin" index="/admin"><el-icon><Setting /></el-icon><span>用户与部门</span></el-menu-item>
+        <el-menu-item v-if="auth.isAdmin || auth.user?.role_code === 'manager'" index="/admin"><el-icon><Setting /></el-icon><span>用户与部门</span></el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

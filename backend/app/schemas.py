@@ -8,19 +8,24 @@ models.py 的 ORM 对象转换输出，并借此控制返回字段——例如 U
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+# 校验约定：所有请求体（*In）都用 Field 声明边界，挡住超长字符串、负数金额、
+# 非法概率等脏数据；不合规的请求由 FastAPI 在进业务代码前直接返回 422，
+# 路由层不必重复判断。响应体（*Out）不加约束，避免历史数据被回读时报错。
 
 
 class LoginIn(BaseModel):
     """登录请求体：POST /api/auth/login 的入参。"""
-    username: str  # 登录名
-    password: str  # 明文密码（仅在请求传输中出现，后端校验哈希后不保存）
+    username: str = Field(min_length=1, max_length=50)  # 登录名
+    password: str = Field(min_length=1, max_length=128)  # 明文密码（仅在请求传输中出现，后端校验哈希后不保存）
 
 
 class PasswordIn(BaseModel):
     """修改密码请求体：当前用户改密接口的入参，需先校验旧密码。"""
-    old_password: str  # 旧密码，后端先用它验明身份再允许改密
-    new_password: str  # 新密码，后端哈希后存入 password_hash
+    old_password: str = Field(min_length=1, max_length=128)  # 旧密码，后端先用它验明身份再允许改密
+    # 新密码限制 6–128 位：下限挡住空口令，上限避免超长串拖慢 PBKDF2 派生
+    new_password: str = Field(min_length=6, max_length=128)  # 新密码，后端哈希后存入 password_hash
 
 
 class UserIn(BaseModel):
@@ -28,14 +33,16 @@ class UserIn(BaseModel):
 
     新增时 password 必填；编辑时 password 留空表示不改密码，所以设为可选。
     """
-    username: str  # 登录名
-    password: Optional[str] = None  # 密码：新增时传明文，编辑时为空表示不修改
-    real_name: str  # 真实姓名
-    role_id: int  # 角色 id（见 models.Role）
-    dept_id: Optional[int] = None  # 部门 id，可为空
-    phone: Optional[str] = None  # 联系电话（选填）
-    email: Optional[str] = None  # 邮箱（选填）
-    status: int = 1  # 状态：1=启用，其他值=禁用
+    # 用户名限 3–50 位且只允许字母数字与 _ . -，避免出现空格、斜杠等导致
+    # 前端路由或日志解析出问题；密码下限 6 位与改密接口保持一致
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")  # 登录名
+    password: Optional[str] = Field(None, min_length=6, max_length=128)  # 密码：新增时传明文，编辑时为空表示不修改
+    real_name: str = Field(min_length=1, max_length=50)  # 真实姓名
+    role_id: int = Field(ge=1)  # 角色 id（见 models.Role）
+    dept_id: Optional[int] = Field(None, ge=1)  # 部门 id，可为空
+    phone: Optional[str] = Field(None, max_length=30)  # 联系电话（选填）
+    email: Optional[str] = Field(None, max_length=100)  # 邮箱（选填）
+    status: int = Field(1, ge=0, le=1)  # 状态：1=启用，其他值=禁用
 
 
 class UserOut(BaseModel):
@@ -85,15 +92,17 @@ class CustomerIn(BaseModel):
     注意前端传的是 tags（标签列表），与 ORM 字段名 tags_json 不同，
     路由层负责把 tags 写进 tags_json；owner_id 为空时后端默认设为当前用户。
     """
-    name: str  # 客户联系人姓名
-    company: Optional[str] = None  # 公司名称
-    phone: Optional[str] = None  # 联系电话
-    email: Optional[str] = None  # 邮箱
-    industry: Optional[str] = None  # 所属行业
+    # 手机号允许空串（前端未填时可能提交 ""）或 5–20 位的数字、加号、
+    # 连字符、空格与括号，兼容 13800000000 / +86-10-88886666 等常见写法
+    name: str = Field(min_length=1, max_length=50)  # 客户联系人姓名
+    company: Optional[str] = Field(None, max_length=100)  # 公司名称
+    phone: Optional[str] = Field(None, pattern=r"^$|^[0-9+\-\s()]{5,20}$")  # 联系电话
+    email: Optional[str] = Field(None, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")  # 邮箱
+    industry: Optional[str] = Field(None, max_length=50)  # 所属行业
     level: str = "普通"  # 客户等级：重要/普通/潜在，默认「普通」
-    source: Optional[str] = None  # 客户来源
-    tags: List[str] = []  # 标签列表，对应 ORM 的 tags_json 字段
-    owner_id: Optional[int] = None  # 负责人 id，为空时由后端默认设为当前登录用户
+    source: Optional[str] = Field(None, max_length=50)  # 客户来源
+    tags: List[str] = Field(default_factory=list, max_length=20)  # 标签列表，对应 ORM 的 tags_json 字段
+    owner_id: Optional[int] = Field(None, ge=1)  # 负责人 id，为空时由后端默认设为当前登录用户
 
 
 class CustomerOut(BaseModel):
@@ -117,7 +126,7 @@ class CustomerOut(BaseModel):
 
 class FollowIn(BaseModel):
     """新增跟进记录请求体：在客户详情里添加一条跟进时提交。"""
-    content: str  # 跟进内容
+    content: str = Field(min_length=1, max_length=1000)  # 跟进内容，不允许空白提交
     next_time: Optional[datetime] = None  # 约定的下次跟进时间，为空表示未约定
 
 
@@ -139,13 +148,13 @@ class OpportunityIn(BaseModel):
     owner_id 为空时由后端默认设为当前登录用户（见 OpportunityOut 中
     owner_id 为必填，是后端组装后的结果）。
     """
-    customer_id: int  # 商机所属客户 id
-    title: str  # 商机标题
+    customer_id: int = Field(ge=1)  # 商机所属客户 id
+    title: str = Field(min_length=1, max_length=100)  # 商机标题
     stage: str = "初次接触"  # 销售阶段：初次接触/需求确认/方案报价/合同签订/成交/流失
-    amount: float = 0  # 预计成交金额（元）
-    probability: int = 10  # 成交概率（整数百分比），默认 10
+    amount: float = Field(0, ge=0)  # 预计成交金额（元），不允许负数
+    probability: int = Field(10, ge=0, le=100)  # 成交概率（整数百分比），默认 10
     expected_close_date: Optional[datetime] = None  # 预计成交日期
-    owner_id: Optional[int] = None  # 负责人 id，为空时由后端默认设为当前登录用户
+    owner_id: Optional[int] = Field(None, ge=1)  # 负责人 id，为空时由后端默认设为当前登录用户
 
 
 class OpportunityOut(OpportunityIn):
@@ -161,16 +170,16 @@ class OpportunityOut(OpportunityIn):
 class StageIn(BaseModel):
     """推进商机阶段请求体：只改阶段（及可选的概率），不走整体编辑接口。"""
     stage: str  # 目标阶段
-    probability: Optional[int] = None  # 同时调整成交概率时才传，不传则保持原值
+    probability: Optional[int] = Field(None, ge=0, le=100)  # 同时调整成交概率时才传，不传则保持原值
 
 
 class ProductIn(BaseModel):
     """产品新增/编辑请求体：产品管理接口的入参。"""
-    name: str  # 产品名称
-    category: Optional[str] = None  # 产品分类
-    price: float = 0  # 目录单价（元）
-    description: Optional[str] = None  # 产品说明
-    status: int = 1  # 状态：1=在售，其他值=下架
+    name: str = Field(min_length=1, max_length=100)  # 产品名称
+    category: Optional[str] = Field(None, max_length=50)  # 产品分类
+    price: float = Field(0, ge=0)  # 目录单价（元），不允许负数
+    description: Optional[str] = Field(None, max_length=500)  # 产品说明
+    status: int = Field(1, ge=0, le=1)  # 状态：1=在售，其他值=下架
 
 
 class ProductOut(ProductIn):
@@ -185,10 +194,10 @@ class OrderIn(BaseModel):
     订单编号、总金额、初始状态都由后端生成/计算，不接受前端传入，
     防止前端篡改金额；owner_id 为空时默认当前登录用户。
     """
-    customer_id: int  # 下单客户 id
-    product_id: int  # 购买的产品 id
-    quantity: int = 1  # 购买数量
-    owner_id: Optional[int] = None  # 负责人 id，为空时由后端默认设为当前登录用户
+    customer_id: int = Field(ge=1)  # 下单客户 id
+    product_id: int = Field(ge=1)  # 购买的产品 id
+    quantity: int = Field(1, ge=1, le=9999)  # 购买数量，至少 1 件且不接受离谱大数
+    owner_id: Optional[int] = Field(None, ge=1)  # 负责人 id，为空时由后端默认设为当前登录用户
 
 
 class OrderOut(BaseModel):
@@ -214,9 +223,9 @@ class OrderStatusIn(BaseModel):
 
 class PaymentIn(BaseModel):
     """新增回款请求体：给某笔订单登记一笔收款时提交。"""
-    amount: float  # 本次回款金额（元）
-    method: str = "银行转账"  # 收款方式，默认银行转账
-    remark: Optional[str] = None  # 备注（选填）
+    amount: float = Field(gt=0)  # 本次回款金额（元），必须为正数
+    method: str = Field("银行转账", max_length=30)  # 收款方式，默认银行转账
+    remark: Optional[str] = Field(None, max_length=200)  # 备注（选填）
 
 
 class PaymentOut(PaymentIn):
@@ -241,9 +250,9 @@ class AIScriptIn(BaseModel):
     customer_id 可为空（不针对具体客户的通用话术）；scene 是话术场景，
     demand 是客户需求描述，两者共同决定生成内容。
     """
-    customer_id: Optional[int] = None  # 目标客户 id，为空表示生成通用话术
-    scene: str = "首次跟进"  # 话术场景，默认「首次跟进」
-    demand: str = ""  # 客户需求描述，可为空
+    customer_id: Optional[int] = Field(None, ge=1)  # 目标客户 id，为空表示生成通用话术
+    scene: str = Field("首次跟进", max_length=50)  # 话术场景，默认「首次跟进」
+    demand: str = Field("", max_length=500)  # 客户需求描述，可为空；限长避免超出模型上下文
 
 
 class AIPotentialIn(BaseModel):
@@ -258,5 +267,5 @@ class AIWeeklyIn(BaseModel):
 
 class AIRecommendIn(BaseModel):
     """AI 产品推荐请求体：为指定客户推荐产品，可控制返回条数。"""
-    customer_id: int  # 目标客户 id
-    top_n: int = 3  # 推荐产品数量上限，默认 3 个
+    customer_id: int = Field(ge=1)  # 目标客户 id
+    top_n: int = Field(3, ge=1, le=10)  # 推荐产品数量上限，默认 3 个

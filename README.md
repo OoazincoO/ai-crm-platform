@@ -71,4 +71,5 @@ mysql+pymysql://root:123456@localhost:3306/crm_ai?charset=utf8mb4
 - [迭代一：需求与架构提纲](迭代一-需求与架构提纲.md)
 - [迭代二交付说明](迭代二交付说明.md)
 - [终版交付说明](终版交付说明.md)
+- [改动说明](改动说明.md)
 - [后端自检记录](backend/VERIFY.md)

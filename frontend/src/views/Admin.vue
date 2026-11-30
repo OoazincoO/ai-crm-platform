@@ -1,19 +1,19 @@
-<!-- 系统管理页（仅管理员）：以标签页管理用户、部门，并只读查看角色列表；含新建/编辑用户与部门的弹窗表单 -->
+<!-- 系统管理页：管理员管全部用户、部门与角色；部门经理只出现「用户管理」页签，且只能管本部门销售专员 -->
 <template>
   <div class="page-card">
     <el-tabs v-model="tab">
       <!-- 用户管理 -->
-      <el-tab-pane label="用户管理" name="users">
+      <el-tab-pane :label="auth.isAdmin ? '用户管理' : '本部门员工'" name="users">
         <div class="toolbar">
           <span class="spacer" />
-          <el-button type="primary" @click="openUserCreate">新建用户</el-button>
+          <el-button type="primary" @click="openUserCreate">{{ auth.isAdmin ? '新建用户' : '新增本部门员工' }}</el-button>
         </div>
         <el-table :data="users" v-loading="loading" stripe>
           <el-table-column prop="id" label="ID" width="60" />
           <el-table-column prop="username" label="用户名" width="120" />
           <el-table-column prop="real_name" label="姓名" width="110" />
           <el-table-column label="角色" width="120">
-            <template #default="{ row }">{{ roleName(row.role_id) }}</template>
+            <template #default="{ row }">{{ roleName(row) }}</template>
           </el-table-column>
           <el-table-column label="部门" width="130">
             <template #default="{ row }">{{ deptName(row.dept_id) }}</template>
@@ -27,15 +27,19 @@
           </el-table-column>
           <el-table-column label="操作" width="140">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openUserEdit(row)">编辑</el-button>
-              <el-button link type="danger" @click="onUserDelete(row)">删除</el-button>
+              <!-- 经理只能动本部门销售专员，其余账号（含自己与管理员）不给入口，避免点了才报 403 -->
+              <template v-if="canOperate(row)">
+                <el-button link type="primary" @click="openUserEdit(row)">编辑</el-button>
+                <el-button link type="danger" @click="onUserDelete(row)">删除</el-button>
+              </template>
+              <span v-else style="color: var(--el-text-color-secondary); font-size: 12px;">不可操作</span>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
-      <!-- 部门管理 -->
-      <el-tab-pane label="部门管理" name="depts">
+      <!-- 部门管理（仅管理员） -->
+      <el-tab-pane v-if="auth.isAdmin" label="部门管理" name="depts">
         <div class="toolbar">
           <span class="spacer" />
           <el-button type="primary" @click="openDeptCreate">新建部门</el-button>
@@ -56,8 +60,8 @@
         </el-table>
       </el-tab-pane>
 
-      <!-- 角色列表（只读，后端仅提供查询） -->
-      <el-tab-pane label="角色列表" name="roles">
+      <!-- 角色列表（只读，后端仅提供查询；仅管理员可见，经理下拉里已固定只有销售专员） -->
+      <el-tab-pane v-if="auth.isAdmin" label="角色列表" name="roles">
         <el-table :data="roles" stripe>
           <el-table-column prop="id" label="ID" width="60" />
           <el-table-column prop="name" label="角色名称" width="160" />
@@ -84,9 +88,11 @@
           </el-select>
         </el-form-item>
         <el-form-item label="部门">
-          <el-select v-model="userForm.dept_id" clearable style="width: 100%">
+          <el-select v-if="auth.isAdmin" v-model="userForm.dept_id" clearable style="width: 100%">
             <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
           </el-select>
+          <!-- 经理不能跨部门调动，部门直接锁死为本部门，不给可选项 -->
+          <span v-else style="color: var(--el-text-color-secondary); font-size: 13px;">本部门（由系统固定）</span>
         </el-form-item>
         <el-form-item label="电话"><el-input v-model="userForm.phone" /></el-form-item>
         <el-form-item label="邮箱"><el-input v-model="userForm.email" /></el-form-item>
@@ -130,6 +136,10 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../api'
+import { ROLE_NAMES, useAuthStore } from '../store/auth'
+
+// 当前登录用户：管理员看全部数据，经理只看本部门员工（菜单与页签据此分支）
+const auth = useAuthStore()
 
 // 当前激活的标签页：users 用户管理 / depts 部门管理 / roles 角色列表
 const tab = ref('users')
@@ -150,36 +160,43 @@ const userForm = reactive({})
 // 部门表单对象（含义同 userForm）
 const deptForm = reactive({})
 
-// 根据角色 id 查找角色名称，找不到时返回 #id
-function roleName(id) {
-  return roles.value.find((r) => r.id === id)?.name || `#${id}`
+// 角色名：优先按行上的 role_code 取中文名（经理只能拿到销售专员一种角色，
+// 靠 roles 列表反查会查不到管理员/经理的 id，故以 role_code 为准）
+function roleName(row) {
+  return ROLE_NAMES[row.role_code] || roles.value.find((r) => r.id === row.role_id)?.name || `#${row.role_id}`
 }
-// 根据部门 id 查找部门名称，找不到时返回 '-'
+// 部门名：经理拿不到部门列表（后端仅管理员可查），统一显示「本部门」
 function deptName(id) {
+  if (!auth.isAdmin) return '本部门'
   return depts.value.find((d) => d.id === id)?.name || '-'
 }
 // 根据用户 id 查找用户姓名，找不到时返回 '-'
 function userName(id) {
   return users.value.find((u) => u.id === id)?.real_name || '-'
 }
+// 是否允许对某行做编辑/删除：管理员不限；经理仅限销售专员账号
+function canOperate(row) {
+  return auth.isAdmin || row.role_code === 'sales'
+}
 
-// 并行加载用户、部门、角色三份列表数据，并管理 loading 状态
+// 并行加载用户与角色列表；部门列表仅管理员可查（后端对经理返回 403），
+// 因此单独判断，避免经理进页面就报错
 async function loadAll() {
   loading.value = true
   try {
-    ;[users.value, depts.value, roles.value] = await Promise.all([
-      adminApi.users(), adminApi.depts(), adminApi.roles()
-    ])
+    ;[users.value, roles.value] = await Promise.all([adminApi.users(), adminApi.roles()])
+    if (auth.isAdmin) depts.value = await adminApi.depts()
   } finally {
     loading.value = false
   }
 }
 
-// 打开新建用户弹窗：把 userForm 重置为默认值（默认角色取角色列表第一项、状态启用）
+// 打开新建用户弹窗：把 userForm 重置为默认值（默认角色取角色列表第一项、状态启用）；
+// 经理新建的员工部门固定为本人部门，避免提交空部门被后端拒绝
 function openUserCreate() {
   Object.assign(userForm, {
     id: null, username: '', password: '', real_name: '', role_id: roles.value[0]?.id,
-    dept_id: null, phone: '', email: '', status: 1
+    dept_id: auth.isAdmin ? null : auth.user?.dept_id, phone: '', email: '', status: 1
   })
   userDialog.value = true
 }

@@ -18,7 +18,7 @@ const routes = [
       { path: 'products', name: 'products', component: () => import('../views/Products.vue'), meta: { title: '商品管理' } },
       { path: 'orders', name: 'orders', component: () => import('../views/Orders.vue'), meta: { title: '订单管理' } },
       { path: 'ai', name: 'ai', component: () => import('../views/AiWorkbench.vue'), meta: { title: 'AI 工作台' } },
-      { path: 'admin', name: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '用户与部门', adminOnly: true } }
+      { path: 'admin', name: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '用户与部门', staffOnly: true } }
     ]
   },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
@@ -33,7 +33,7 @@ const router = createRouter({
 // 全局前置守卫：
 // - 访问非公开页且未登录时，重定向到 /login 并带上 redirect 参数（登录后可跳回原目标页）；
 // - 已登录时访问 /login，直接跳到数据看板；
-// - 访问 adminOnly 页面但非管理员时，跳回数据看板；
+// - 访问 staffOnly 页面（用户与部门管理）但既非管理员也非部门经理时，跳回数据看板；
 // - 其余情况放行（返回 true）。
 router.beforeEach((to) => {
   const auth = useAuthStore()
@@ -43,7 +43,8 @@ router.beforeEach((to) => {
   if (to.path === '/login' && auth.isLoggedIn) {
     return { path: '/dashboard' }
   }
-  if (to.meta.adminOnly && !auth.isAdmin) {
+  // 经理可进入员工管理页，但页面内只放行本部门销售专员（后端接口同样有校验）
+  if (to.meta.staffOnly && !['admin', 'manager'].includes(auth.user?.role_code)) {
     return { path: '/dashboard' }
   }
   return true

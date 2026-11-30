@@ -305,3 +305,84 @@ def test_delete_self_blocked_and_normal_user_delete_ok(client, admin_h):
         "role_id": sales_role["id"], "dept_id": me["dept_id"]})
     assert r.status_code == 200, r.text
     assert client.delete(f"/api/users/{r.json()['id']}", headers=admin_h).status_code == 200
+
+
+def test_manager_manages_own_dept_staff(client, admin_h, manager_h):
+    """经理的用户管理边界：能建/改/删本部门销售专员，但越不过角色与部门。
+
+    对照验证四件事：
+    1) 经理看用户列表只拿本部门（所有行 dept_id 等于本人部门）；
+    2) 经理建销售专员成功，且部门被强制落回本部门（忽略伪造的 dept_id）；
+    3) 经理建/改管理员或经理账号一律 403（防自建高权限账号提权）；
+    4) 经理删管理员 403。
+    """
+    me = client.get("/api/auth/me", headers=manager_h).json()
+    users = client.get("/api/users", headers=manager_h)
+    assert users.status_code == 200
+    assert all(u["dept_id"] == me["dept_id"] for u in users.json())
+
+    roles_admin = client.get("/api/roles", headers=admin_h).json()
+    admin_role = [x for x in roles_admin if x["code"] == "admin"][0]
+    mgr_role = [x for x in roles_admin if x["code"] == "manager"][0]
+    sales_role = [x for x in roles_admin if x["code"] == "sales"][0]
+
+    # 经理的角色下拉只应有销售专员一种
+    assert [r["code"] for r in client.get("/api/roles", headers=manager_h).json()] == ["sales"]
+
+    # 越权：建管理员角色账号被拦
+    r = client.post("/api/users", headers=manager_h, json={
+        "username": "mgrtry1", "password": "pass1234", "real_name": "越权尝试",
+        "role_id": admin_role["id"], "dept_id": me["dept_id"]})
+    assert r.status_code == 403
+
+    # 正常：建本部门销售专员，部门被强制覆盖为经理所在部门
+    r = client.post("/api/users", headers=manager_h, json={
+        "username": "mgrtry2", "password": "pass1234", "real_name": "新销售",
+        "role_id": sales_role["id"], "dept_id": 999})
+    assert r.status_code == 200, r.text
+    new_uid = r.json()["id"]
+    assert r.json()["dept_id"] == me["dept_id"]
+
+    # 越权：把员工提升为经理被拦
+    r = client.put(f"/api/users/{new_uid}", headers=manager_h, json={
+        "username": "mgrtry2", "real_name": "新销售", "role_id": mgr_role["id"],
+        "dept_id": me["dept_id"]})
+    assert r.status_code == 403
+
+    # 越权：改管理员资料被拦
+    admin_id = [u for u in users.json() if u["role_code"] == "admin"][0]["id"]
+    r = client.put(f"/api/users/{admin_id}", headers=manager_h, json={
+        "username": "admin", "real_name": "被改", "role_id": admin_role["id"],
+        "dept_id": me["dept_id"]})
+    assert r.status_code == 403
+    assert client.delete(f"/api/users/{admin_id}", headers=manager_h).status_code == 403
+
+    # 正常：改资料、删人
+    r = client.put(f"/api/users/{new_uid}", headers=manager_h, json={
+        "username": "mgrtry2", "real_name": "改名后", "role_id": sales_role["id"],
+        "dept_id": me["dept_id"]})
+    assert r.status_code == 200 and r.json()["real_name"] == "改名后"
+    assert client.delete(f"/api/users/{new_uid}", headers=manager_h).status_code == 200
+
+
+def test_input_validation(client, sales_h, sales_customer_id):
+    """基础数据校验：脏数据在进业务逻辑前就被 422 挡下。
+
+    覆盖四类：新密码过短、客户手机号格式非法、下单数量为 0、回款金额为负。
+    """
+    assert client.put("/api/auth/password", headers=sales_h,
+                      json={"old_password": "sales123", "new_password": "123"}).status_code == 422
+    assert client.put(f"/api/customers/{sales_customer_id}", headers=sales_h,
+                      json={"name": "张三", "phone": "abc"}).status_code == 422
+    products = client.get("/api/products", headers=sales_h).json()
+    r = client.post("/api/orders", headers=sales_h, json={
+        "customer_id": sales_customer_id, "product_id": products[0]["id"], "quantity": 0})
+    assert r.status_code == 422
+    r = client.post("/api/orders", headers=sales_h, json={
+        "customer_id": sales_customer_id, "product_id": products[0]["id"], "quantity": 1})
+    assert r.status_code == 200, r.text
+    oid = r.json()["id"]
+    assert client.post(f"/api/orders/{oid}/payments", headers=sales_h,
+                       json={"amount": -1}).status_code == 422
+    # 清理刚建的订单，避免影响后续统计类断言
+    client.delete(f"/api/orders/{oid}", headers=sales_h)

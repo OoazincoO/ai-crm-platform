@@ -6,3 +6,6 @@ __pycache__/
 *.db
 .env
 final/
+# 运行期日志与本地工作区数据（不入库）
+logs/
+.workbuddy/
