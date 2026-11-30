@@ -101,22 +101,41 @@ def get_user(user_id: int, db: Session = Depends(get_db), _: User = Depends(admi
 
 
 @router.put("/users/{user_id}", response_model=UserOut)
-def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: User = Depends(admin_only)):
     """修改用户资料（姓名、角色、部门、联系方式、状态）。
 
     HTTP 方法与路径：PUT /api/users/{user_id}。
     权限要求：仅 admin。
     关键参数：body 为 UserIn；用户名不在可改字段之列；密码仅在 body.password
-    非空时才重置（重新哈希），不传则保留原密码，方便只改资料不改密码。
+    非空时才重置（重新哈希并令旧令牌失效，审计#1），不传则保留原密码。
+    自保校验（审计#26，与 delete_user 对称）：改角色/状态等价于变相
+    删除，必须拦住两种事故——①把自己改到失去管理员权限或被禁用；
+    ②让系统失去最后一个启用中的管理员。命中均返回 400。
     返回值：修改后的 UserOut；用户不存在返回 404。
     """
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(status_code=404, detail="用户不存在")
+    new_role = db.get(Role, body.role_id)
+    new_role_code = new_role.code if new_role else None
+    # 本次修改是否会让目标用户「失去启用中的管理员身份」（降权或禁用）
+    was_active_admin = bool(u.role and u.role.code == "admin" and u.status == 1)
+    loses_admin = was_active_admin and (new_role_code != "admin" or body.status != 1)
+    if loses_admin and u.id == me.id:
+        raise HTTPException(status_code=400, detail="不能修改自己的角色或状态使自己失去管理员权限/被禁用")
+    if loses_admin:
+        admin_role_ids = [r.id for r in db.query(Role).filter(Role.code == "admin").all()]
+        others = (db.query(User)
+                  .filter(User.role_id.in_(admin_role_ids), User.status == 1, User.id != u.id)
+                  .count())
+        if others == 0:
+            raise HTTPException(status_code=400, detail="不能让系统失去最后一个启用中的管理员账号")
     u.real_name, u.role_id, u.dept_id = body.real_name, body.role_id, body.dept_id
     u.phone, u.email, u.status = body.phone, body.email, body.status
     if body.password:
         u.password_hash = hash_password(body.password)
+        # 管理员重置密码同样让该用户旧令牌失效（审计#1 口径一致）
+        u.token_version = (u.token_version or 0) + 1
     db.commit()
     db.refresh(u)
     return user_out(u)
