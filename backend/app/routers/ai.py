@@ -2,9 +2,10 @@
 个人周报、产品推荐。
 
 在系统中的位置：本模块是前端与 ai_service 之间的薄适配层，前缀 /api/ai；
-具体生成逻辑在 ai_service 中（按项目现状可能是规则模拟或已接真实大模型，
-以 ai_service 的实现为准，本层不关心）。每次调用都会把入参与结果存入
-AIRecord 留痕，便于后续查看历史生成记录。
+具体生成逻辑在 ai_service 中：已接入真实大模型（OpenAI 兼容协议，
+见 llm_client），模型不可用时自动降级规则模拟，结果以 source 字段
+区分（llm / rule-mock），本层不关心走哪条通道。每次调用都会把入参
+与结果存入 AIRecord 留痕，便于后续查看历史生成记录。
 涉及客户的接口都先过 get_visible_customer，保证 AI 功能也不能越过数据范围。
 """
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,7 +18,7 @@ from ..schemas import AIProfileIn, AIPotentialIn, AIRecommendIn, AIScriptIn, AIW
 from ..security import get_current_user
 from .customers import get_visible_customer
 
-router = APIRouter(prefix="/api/ai", tags=["AI功能(规则模拟占位)"])
+router = APIRouter(prefix="/api/ai", tags=["AI功能"])
 
 
 def _save(db, user, customer_id, ai_type, payload, result):
