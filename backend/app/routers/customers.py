@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Customer, FollowLog, User
+from ..models import Customer, FollowLog, Opportunity, Order, User
 from ..schemas import CustomerIn, CustomerOut, FollowIn, FollowOut
 from ..security import can_access, get_current_user, scope_filter
 
@@ -221,15 +221,27 @@ def update_customer(cid: int, body: CustomerIn, db: Session = Depends(get_db), u
 
 @router.delete("/{cid}")
 def delete_customer(cid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """删除客户。
+    """删除客户（带关联校验，审计#5）。
 
     HTTP 方法与路径：DELETE /api/customers/{cid}。
     权限要求：任意已登录角色，且客户须在其可见范围内，否则返回 404。
+    删除前校验：与删部门同一口径——客户名下只要还有商机或订单，
+    就拒绝删除并返回 400，detail 逐项列出数量，要求先处理关联数据，
+    避免留下孤儿订单/商机污染统计口径（如转化率超过 100%）。
+    客户的跟进记录会随客户一并级联删除（见 models.Customer.follows）。
     返回值：{"msg": "已删除"}。
-    注意：本接口删除前没有检查该客户是否还挂着商机/订单等关联数据
-    （以代码实际为准），是否级联处理取决于数据库外键设置。
     """
     c = get_visible_customer(db, user, cid)
+    refs = []
+    n_opps = db.query(Opportunity).filter(Opportunity.customer_id == cid).count()
+    n_orders = db.query(Order).filter(Order.customer_id == cid).count()
+    if n_opps:
+        refs.append(f"{n_opps} 个商机")
+    if n_orders:
+        refs.append(f"{n_orders} 笔订单")
+    if refs:
+        raise HTTPException(status_code=400,
+                            detail=f"客户「{c.name}」名下仍有{'、'.join(refs)}，请先处理关联数据后再删除客户")
     db.delete(c)
     db.commit()
     return {"msg": "已删除"}

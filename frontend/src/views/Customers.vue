@@ -177,9 +177,11 @@ async function onImport(file) {
   } catch (e) { /* 错误提示由 http 拦截器统一处理 */ }
   return false // 阻止 el-upload 默认上传
 }
-// 删除客户：先弹确认框，确认后调用删除接口并刷新列表
+// 删除客户：先弹确认框（文案提示关联校验口径），确认后调用删除接口并刷新列表
 async function onDelete(row) {
-  await ElMessageBox.confirm(`确定删除客户「${row.name}」吗？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(
+    `确定删除客户「${row.name}」吗？其跟进记录会一并删除；若名下还有商机或订单，后端会拒绝删除并列明数量。`,
+    '提示', { type: 'warning' })
   await customerApi.remove(row.id)
   ElMessage.success('已删除')
   load()
