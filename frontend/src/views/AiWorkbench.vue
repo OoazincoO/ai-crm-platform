@@ -16,6 +16,7 @@
             <el-tag :type="profile.value_level === '高' ? 'danger' : profile.value_level === '中' ? 'warning' : 'info'">
               价值等级：{{ profile.value_level }}
             </el-tag>
+            <SourceBadge :source="profile.source" />
           </p>
           <p><b>画像标签：</b>
             <el-tag v-for="t in profile.tags" :key="t" style="margin-right: 4px">{{ t }}</el-tag>
@@ -45,7 +46,7 @@
           <el-form-item><el-button type="primary" :loading="busy.script" @click="runScript">生成话术</el-button></el-form-item>
         </el-form>
         <div v-if="script" class="result">
-          <div class="block-title">跟进话术</div>
+          <div class="block-title">跟进话术<SourceBadge :source="script.source" /></div>
           <el-input :model-value="script.talk_script" type="textarea" :rows="4" readonly />
           <div class="block-title">邮件模板</div>
           <el-input v-for="(m, i) in script.email_templates" :key="i" :model-value="m" type="textarea"
@@ -75,6 +76,7 @@
               <p>
                 <el-tag v-if="potential.is_high_potential" type="danger" size="large">高潜力客户，优先跟进</el-tag>
                 <el-tag v-else type="info" size="large">普通潜力</el-tag>
+                <SourceBadge :source="potential.source" />
               </p>
               <el-descriptions :column="2" border>
                 <el-descriptions-item label="距上次跟进">{{ potential.days_since_last_follow >= 999 ? '从未跟进' : potential.days_since_last_follow + ' 天' }}</el-descriptions-item>
@@ -97,7 +99,7 @@
           <el-button type="primary" :loading="busy.weekly" @click="runWeekly">生成周报</el-button>
         </div>
         <div v-if="weekly" class="result">
-          <h3>{{ weekly.real_name }} 的周报 · {{ weekly.period }}</h3>
+          <h3>{{ weekly.real_name }} 的周报 · {{ weekly.period }}<SourceBadge :source="weekly.source" /></h3>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="本周完成">{{ weekly.completed }}</el-descriptions-item>
             <el-descriptions-item label="业务进展">{{ weekly.progress }}</el-descriptions-item>
@@ -114,6 +116,9 @@
           <CustomerPicker v-model="recommendCustomer" />
           <el-input-number v-model="topN" :min="1" :max="10" />
           <el-button type="primary" :loading="busy.recommend" @click="runRecommend">生成推荐</el-button>
+        </div>
+        <div v-if="recommend" class="result" style="margin-bottom: 4px">
+          推荐结果<SourceBadge :source="recommend.source" />
         </div>
         <el-row v-if="recommend" :gutter="16">
           <el-col :span="8" v-for="(r, i) in recommend.recommendations" :key="r.product_id">
@@ -134,7 +139,7 @@
 <script setup>
 import { defineComponent, h, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElSelect, ElOption } from 'element-plus'
+import { ElSelect, ElOption, ElTag } from 'element-plus'
 import { aiApi } from '../api'
 import { fmtMoney, useCustomerOptions, useDeptMemberOptions } from '../utils/options'
 
@@ -162,6 +167,19 @@ const CustomerPicker = defineComponent({
       'onUpdate:modelValue': (v) => emit('update:modelValue', v)
     }, () => customers.value.map((c) =>
       h(ElOption, { key: c.id, label: `${c.name}（${c.company || ''}）`, value: c.id })))
+  }
+})
+
+// 结果来源徽标（审计#20）：后端结果带 source——llm 绿色「真实大模型」、rule-mock 灰色「规则模拟」，五个结果区共用
+const SourceBadge = defineComponent({
+  props: { source: { type: String, default: '' } },
+  setup(props) {
+    return () => props.source
+      ? h(ElTag, {
+          type: props.source === 'llm' ? 'success' : 'info',
+          size: 'small', style: 'margin-left: 8px; vertical-align: middle'
+        }, () => (props.source === 'llm' ? '真实大模型' : '规则模拟'))
+      : null
   }
 })
 
