@@ -93,7 +93,7 @@
           <el-select v-if="users.length" v-model="weeklyUserId" clearable placeholder="默认生成本人周报" style="width: 220px">
             <el-option v-for="u in users" :key="u.id" :label="`${u.real_name}（${u.username}）`" :value="u.id" />
           </el-select>
-          <span v-else class="hint">生成当前登录用户的本周周报（经理/管理员可通过用户管理查看成员名单后指定 user_id）</span>
+          <span v-else class="hint">生成当前登录用户的本周周报</span>
           <el-button type="primary" :loading="busy.weekly" @click="runWeekly">生成周报</el-button>
         </div>
         <div v-if="weekly" class="result">
@@ -136,14 +136,14 @@ import { defineComponent, h, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElSelect, ElOption } from 'element-plus'
 import { aiApi } from '../api'
-import { fmtMoney, useCustomerOptions, useUserOptions } from '../utils/options'
+import { fmtMoney, useCustomerOptions, useDeptMemberOptions } from '../utils/options'
 
 // 当前路由：用于读取从客户详情页带过来的 customer_id 查询参数
 const route = useRoute()
 // 客户下拉数据与加载方法（供下方 CustomerPicker 渲染选项）
 const { customers, loadCustomers } = useCustomerOptions()
-// 用户下拉数据与加载方法（供周报生成时指定目标用户；非管理员时为空）
-const { users, loadUsers } = useUserOptions()
+// 周报选人下拉（审计#23）：走本部门成员名单接口，manager 也能拿到本部门名单
+const { members: users, loadMembers: loadUsers } = useDeptMemberOptions()
 
 // 客户下拉（内联小组件，避免重复代码）
 const CustomerPicker = defineComponent({

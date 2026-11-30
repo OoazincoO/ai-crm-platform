@@ -132,6 +132,8 @@ export const aiApi = {
 export const adminApi = {
   // 查询全部角色列表（只读）
   roles: () => data(http.get('/roles')),
+  // 本部门成员名单（审计#23）：任意角色可调，范围按角色收窄，供周报选人等场景使用
+  deptMembers: () => data(http.get('/dept-members')),
   // 查询全部用户列表
   users: () => data(http.get('/users')),
   // 新建用户：参数 body 为用户字段对象

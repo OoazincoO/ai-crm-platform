@@ -43,6 +43,22 @@ export function useUserOptions() {
   return { users, loadUsers }
 }
 
+// 组合式函数（审计#23）：提供本部门成员下拉数据 members 与加载方法 loadMembers
+// 走 /api/dept-members（任意角色可调、范围按角色收窄），供周报选人等非 admin 场景使用
+export function useDeptMemberOptions() {
+  // 本部门成员下拉选项列表
+  const members = ref([])
+  // 加载本部门成员数据
+  async function loadMembers() {
+    try {
+      members.value = await adminApi.deptMembers()
+    } catch {
+      members.value = []
+    }
+  }
+  return { members, loadMembers }
+}
+
 // 客户等级枚举（由低到高）
 export const CUSTOMER_LEVELS = ['普通', '重要', 'VIP']
 // 商机阶段枚举（按推进顺序）

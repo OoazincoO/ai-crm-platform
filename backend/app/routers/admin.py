@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Customer, Dept, Role, User
 from ..schemas import DeptIn, DeptOut, RoleOut, UserIn, UserOut
-from ..security import hash_password, require_roles
+from ..security import get_current_user, hash_password, require_roles
 from .auth import user_out
 
 router = APIRouter(prefix="/api", tags=["用户/部门/角色"])
@@ -28,6 +28,26 @@ def list_roles(db: Session = Depends(get_db), _: User = Depends(admin_only)):
     返回值：RoleOut 列表。角色在本系统内只读，没有增删改接口。
     """
     return db.query(Role).all()
+
+
+@router.get("/dept-members", response_model=list[UserOut])
+def dept_members(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """本部门成员名单（审计#23）：供 AI 周报等场景给非 admin 选人用。
+
+    HTTP 方法与路径：GET /api/dept-members。
+    权限要求：任意已登录角色（与仅 admin 可用的 /api/users 不同）；
+    返回范围按角色收窄且只含启用账号：admin 全部成员、manager 本部门
+    成员、sales 仅自己。周报接口本身另有跨部门校验，这里只负责给名单。
+    返回值：UserOut 列表（含 role_code，不含密码哈希）。
+    """
+    if user.role.code == "admin":
+        members = db.query(User).filter(User.status == 1).all()
+    elif user.role.code == "manager":
+        members = (db.query(User)
+                   .filter(User.status == 1, User.dept_id == user.dept_id).all())
+    else:  # sales 只能给自己生成周报，名单里只有自己
+        members = [user]
+    return [user_out(u) for u in members]
 
 
 # ---- 用户 ----
