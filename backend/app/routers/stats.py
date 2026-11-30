@@ -62,10 +62,11 @@ def department(db: Session = Depends(get_db), user: User = Depends(get_current_u
     owner_id 聚合，而不是对业务表做 scope_filter）。
     返回值：{"dept_id", "members", "total_sales"}；dept_id 为当前用户所在部门，
     total_sales 为所列成员销售额之和。
-    注意：原有注释称 admin 看「全部部门汇总为一行+各部门」，与现实现不符——
-    现实现对 admin 也是逐成员明细行，特此以代码实际为准记录。
+    口径（审计#19，注释与实现已统一）：admin 时 members 为全公司全部成员
+    的逐人明细（前端标题宜理解为全公司口径），manager/sales 时为本部门
+    成员明细；不再有「汇总为一行」之类的旧说法。
     """
-    # admin 看全部部门汇总为一行+各部门；manager/sales 看本部门成员明细
+    # 成员名单先行圈定：admin 全部用户，manager/sales 仅本部门用户
     members_q = db.query(User)
     if user.role.code != "admin":
         members_q = members_q.filter(User.dept_id == user.dept_id)
