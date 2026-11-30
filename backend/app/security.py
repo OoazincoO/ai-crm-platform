@@ -87,6 +87,8 @@ def create_token(user: User) -> str:
         "sub": str(user.id),
         "username": user.username,
         "role": user.role.code if user.role else "",
+        # 令牌版本（审计#1）：与用户表 token_version 对照，改密后旧令牌版本落后即失效
+        "ver": user.token_version or 0,
         "exp": datetime.utcnow() + timedelta(minutes=JWT_EXPIRE_MINUTES),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
@@ -117,6 +119,10 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     if not user or user.status != 1:
         raise HTTPException(status_code=401, detail="账号不存在或已禁用")
+    # 令牌版本校验（审计#1）：改密会让用户表 token_version +1，
+    # 此前签发的令牌载荷 ver 落后于库中版本 → 视为失效，要求重新登录
+    if int(payload.get("ver") or 0) != (user.token_version or 0):
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     return user
 
 

@@ -72,6 +72,9 @@ class User(Base):
     phone = Column(String(30))  # 联系电话（选填）
     email = Column(String(100))  # 邮箱（选填）
     status = Column(Integer, default=1)  # 状态：1=启用，其他值=禁用（无法登录）
+    # 令牌版本号（审计#1）：签发 JWT 时写入载荷 ver，改密时 +1，
+    # get_current_user 校验不一致即 401，实现「改密后旧令牌立即失效」
+    token_version = Column(Integer, default=0)
     created_at = Column(DateTime, default=now)  # 账号创建时间
     role = relationship("Role")  # 关联对象：该用户的角色，可直接 user.role.code 取角色编码
     dept = relationship("Dept", foreign_keys=[dept_id])  # 关联对象：该用户所属部门；Dept 里还有 manager_id 也指向用户表，需显式指定用 dept_id 这条外键

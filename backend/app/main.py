@@ -6,7 +6,7 @@
 """
 from fastapi import FastAPI
 
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, engine, ensure_added_columns
 from .routers import admin, ai, auth, customers, opportunities, orders, products, reminders, stats
 from .seed import seed
 
@@ -28,6 +28,7 @@ def on_startup():
     这里单独开一个会话而不走 get_db 依赖，是因为启动阶段还没有请求上下文。
     """
     Base.metadata.create_all(bind=engine)
+    ensure_added_columns()  # 给旧库补上后加的列（token_version / lose_reason），新库无操作
     db = SessionLocal()
     try:
         seed(db)

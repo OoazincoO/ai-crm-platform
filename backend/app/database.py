@@ -23,6 +23,33 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base = declarative_base()
 
 
+# 后加字段清单（审计#1/#10）：create_all 不会给已存在的表补列，
+# 旧库升级靠启动时逐项检查补列；值是 ADD COLUMN 用的列定义
+ADDED_COLUMNS = {
+    "sys_user": {"token_version": "INTEGER DEFAULT 0"},
+    "crm_opportunity": {"lose_reason": "VARCHAR(255)"},
+}
+
+
+def ensure_added_columns():
+    """启动时轻量补列：检查 ADDED_COLUMNS 里登记的列是否存在，缺失才 ALTER。
+
+    只做「加可空/带默认值的列」这类向后兼容变更；全新库由 create_all 按
+    模型直接建好，本函数检查后无事可做。由 main.py 在 create_all 后调用。
+    """
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in ADDED_COLUMNS.items():
+            if not inspector.has_table(table):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
 def get_db():
     """FastAPI 依赖：为每个请求提供一个数据库会话，请求结束时自动关闭。
 
