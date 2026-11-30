@@ -7,6 +7,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -48,12 +49,20 @@ def list_reminders(db: Session = Depends(get_db), user: User = Depends(get_curre
     # 这是跟进提醒实现数据隔离的关键一步
     cust_ids = [c.id for c in scope_filter(db.query(Customer), Customer, user).all()]
     if cust_ids:
-        # 只提醒已到期或 3 天内到期的：next_time 为空（未约定下次跟进）的不提醒
-        follows = (db.query(FollowLog)
-                   .filter(FollowLog.customer_id.in_(cust_ids),
-                           FollowLog.next_time.isnot(None),
-                           FollowLog.next_time <= now + timedelta(days=3))
-                   .order_by(FollowLog.next_time).all())
+        # 只取每客户「最新一条带 next_time 的跟进」生成提醒（审计#18）：
+        # 先按客户聚合出带 next_time 的最大跟进 id，再只对这些记录套用到期
+        # 窗口——旧约定被更新的跟进覆盖后自动消退，不再永远躺在待办里；
+        # 窗口口径不变：已到期或 3 天内到期才提醒
+        latest_ids = [r[0] for r in (db.query(func.max(FollowLog.id))
+                                     .filter(FollowLog.customer_id.in_(cust_ids),
+                                             FollowLog.next_time.isnot(None))
+                                     .group_by(FollowLog.customer_id).all())]
+        follows = []
+        if latest_ids:
+            follows = (db.query(FollowLog)
+                       .filter(FollowLog.id.in_(latest_ids),
+                               FollowLog.next_time <= now + timedelta(days=3))
+                       .order_by(FollowLog.next_time).all())
         cust_names = {c.id: c.name for c in db.query(Customer).filter(Customer.id.in_(cust_ids)).all()}
         for f in follows:
             items.append(_item(
