@@ -98,12 +98,14 @@ export const productApi = {
   remove: (id) => data(http.delete(`/products/${id}`))
 }
 
-// 订单接口：订单查询/创建/状态变更与回款记录
+// 订单接口：订单查询/创建/状态变更/删除与回款记录
 export const orderApi = {
-  // 查询订单列表：参数 status 为状态筛选（为空字符串时不带筛选参数）
-  list: (status = '') => data(http.get('/orders', { params: status ? { status } : {} })),
+  // 分页查询订单列表（审计#15）：参数 params 含 status/page/size
+  list: (params = {}) => data(http.get('/orders', { params })),
   // 新建订单：参数 body 含 customer_id、product_id、quantity，金额由后端计算
   create: (body) => data(http.post('/orders', body)),
+  // 删除订单（审计#15）：仅待付款且无回款的订单可删，后端校验
+  remove: (id) => data(http.delete(`/orders/${id}`)),
   // 更新订单状态：参数 id、status 新状态
   updateStatus: (id, status) => data(http.put(`/orders/${id}/status`, { status })),
   // 查询某订单的回款记录列表：参数 id 为订单 id

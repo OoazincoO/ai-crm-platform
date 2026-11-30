@@ -3,7 +3,7 @@
   <div class="page-card">
     <!-- 工具栏：状态筛选下拉 + 新建订单 -->
     <div class="toolbar">
-      <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 150px" @change="load">
+      <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 150px" @change="searchOrders">
         <el-option v-for="s in ORDER_STATUSES" :key="s" :label="s" :value="s" />
       </el-select>
       <span class="spacer" />
@@ -43,12 +43,20 @@
       <el-table-column label="创建时间" width="160">
         <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="110" fixed="right">
+      <el-table-column label="操作" width="170" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openPayments(row)">回款记录</el-button>
+          <!-- 删除入口（审计#15）：仅待付款且无回款的订单显示，最终以后端校验为准 -->
+          <el-button v-if="row.status === '待付款' && !(row.paid_amount > 0)" link type="danger"
+            @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 分页控件（审计#15） -->
+    <el-pagination class="pager" layout="total, prev, pager, next, sizes" :total="total"
+      v-model:current-page="page" v-model:page-size="size" :page-sizes="[10, 20, 50]"
+      @current-change="load" @size-change="searchOrders" />
 
     <!-- 新建订单 -->
     <el-dialog v-model="dialog" title="新建订单" width="520px">
@@ -104,12 +112,16 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderApi } from '../api'
 import { ORDER_STATUSES, PAY_METHODS, fmtMoney, fmtTime, useCustomerOptions, useProductOptions } from '../utils/options'
 
 // 当前筛选条件下的订单列表数据
 const rows = ref([])
+// 订单总条数与分页（审计#15）
+const total = ref(0)
+const page = ref(1)
+const size = ref(20)
 // 列表加载状态
 const loading = ref(false)
 // 状态筛选值（为空表示全部状态）
@@ -143,15 +155,30 @@ function productName(id) {
   return products.value.find((p) => p.id === id)?.name || `#${id}`
 }
 
-// 按当前状态筛选加载订单列表并更新 rows
+// 按当前状态筛选与分页加载订单列表并更新 rows / total
 async function load() {
   loading.value = true
   try {
-    const res = await orderApi.list(statusFilter.value)
+    const res = await orderApi.list({
+      status: statusFilter.value || undefined, page: page.value, size: size.value
+    })
     rows.value = res.items || [] // 已回款金额由后端聚合字段 paid_amount 直接返回
+    total.value = res.total || 0
   } finally {
     loading.value = false
   }
+}
+// 换筛选条件/每页条数时回到第一页再加载
+function searchOrders() {
+  page.value = 1
+  load()
+}
+// 删除订单（审计#15）：先弹确认框，确认后调用删除接口并刷新列表
+async function onDelete(row) {
+  await ElMessageBox.confirm(`确定删除订单「${row.order_no}」吗？仅误建的待付款订单应走删除，已履约订单请走取消。`, '提示', { type: 'warning' })
+  await orderApi.remove(row.id)
+  ElMessage.success('已删除')
+  load()
 }
 // 创建订单：提交客户/商品/数量，成功后关弹窗并刷新列表
 async function onCreate() {
@@ -193,4 +220,5 @@ onMounted(() => {
 
 <style scoped>
 .hint { color: #909399; font-size: 13px; padding-left: 80px; }
+.pager { margin-top: 16px; justify-content: flex-end; }
 </style>

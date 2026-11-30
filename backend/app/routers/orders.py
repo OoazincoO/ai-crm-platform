@@ -7,7 +7,7 @@ sales 仅自己名下。
 """
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -64,20 +64,23 @@ def _out(db: Session, o: Order) -> OrderOut:
 
 
 @router.get("")
-def list_orders(status: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """查询当前用户可见范围内的订单列表。
+def list_orders(status: str = "", page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=200),
+                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """分页查询当前用户可见范围内的订单列表（审计#15）。
 
     HTTP 方法与路径：GET /api/orders。
     权限要求：任意已登录角色；数据范围由 scope_filter 限定
     （admin 全部、manager 本部门、sales 仅自己名下）。
-    关键参数：status 可选，按订单状态精确过滤，不传则返回全部状态。
-    返回值：{"total", "items"}，每项为带 paid_amount（已回款汇总）的 OrderOut。
+    关键参数：status 可选按状态精确过滤；page 页码、size 每页条数（1–200）。
+    返回值：{"total", "page", "size", "items"}，total 为过滤后的总条数，
+    每项为带 paid_amount / unpaid_amount 的 OrderOut。
     """
     q = scope_filter(db.query(Order), Order, user)
     if status:
         q = q.filter(Order.status == status)
-    items = q.order_by(Order.id.desc()).all()
-    # 列表页一次性批量聚合所有订单的已回款，避免逐单查询（见 _paid_map）
+    total = q.count()
+    items = q.order_by(Order.id.desc()).offset((page - 1) * size).limit(size).all()
+    # 列表页一次性批量聚合本页订单的已回款，避免逐单查询（见 _paid_map）
     paid = _paid_map(db, [o.id for o in items])
     out_items = []
     for o in items:
@@ -85,7 +88,7 @@ def list_orders(status: str = "", db: Session = Depends(get_db), user: User = De
         out.paid_amount = paid.get(o.id, 0.0)
         out.unpaid_amount = round(o.amount - out.paid_amount, 2)  # 未回款额（审计#12）
         out_items.append(out)
-    return {"total": len(items), "items": out_items}
+    return {"total": total, "page": page, "size": size, "items": out_items}
 
 
 @router.post("", response_model=OrderOut)
@@ -119,6 +122,28 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
     db.commit()
     db.refresh(o)
     return _out(db, o)
+
+
+@router.delete("/{oid}")
+def delete_order(oid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """删除订单（审计#15）：仅「待付款且无任何回款记录」的订单可删。
+
+    HTTP 方法与路径：DELETE /api/orders/{oid}。
+    权限要求：任意已登录角色，且订单须在其可见范围内，否则返回 404。
+    误建的订单不必再靠「取消」冒充真实取消单污染取消率口径；已进入
+    履约/回款流程的订单一律 400，要求走状态机取消。删除时该订单的
+    回款记录本就为空，无级联数据需要处理。
+    返回值：{"msg": "已删除"}。
+    """
+    o = get_visible_order(db, user, oid)
+    if o.status != "待付款":
+        raise HTTPException(status_code=400, detail=f"订单已是「{o.status}」，不能删除；如需终止请走取消流程")
+    n_pay = db.query(Payment).filter(Payment.order_id == oid).count()
+    if n_pay:
+        raise HTTPException(status_code=400, detail=f"订单已有 {n_pay} 笔回款记录，不能删除")
+    db.delete(o)
+    db.commit()
+    return {"msg": "已删除"}
 
 
 @router.get("/{oid}", response_model=OrderOut)
