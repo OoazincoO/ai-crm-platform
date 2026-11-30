@@ -100,10 +100,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { opportunityApi } from '../api'
 import { OPP_STAGES, fmtMoney, useCustomerOptions } from '../utils/options'
 
+// 当前路由：用于读取客户详情页/AI 推荐带过来的 customer_id 预填参数（审计#3/#21）
+const route = useRoute()
 // 全部商机列表数据
 const rows = ref([])
 // 列表加载状态
@@ -202,10 +205,16 @@ async function onDelete(row) {
   load()
 }
 
-// 页面挂载后加载商机列表与客户下拉
+// 页面挂载后加载商机列表与客户下拉；带 customer_id 跳转过来时预填并直接打开新建弹窗（审计#3）
 onMounted(() => {
   load()
   loadCustomers()
+  const cid = Number(route.query.customer_id)
+  if (cid) {
+    resetForm({ customer_id: cid, title: route.query.title ? String(route.query.title) : '' })
+    ensureCustomer(cid) // 远程搜索模式下保证下拉回显该客户（审计#30）
+    dialog.value = true
+  }
 })
 </script>
 

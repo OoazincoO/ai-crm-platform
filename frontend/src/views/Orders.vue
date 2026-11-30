@@ -114,10 +114,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderApi } from '../api'
 import { ORDER_STATUSES, PAY_METHODS, fmtMoney, fmtTime, useCustomerOptions, useProductOptions } from '../utils/options'
 
+// 当前路由：用于读取客户详情页带过来的 customer_id 预填参数（审计#3）
+const route = useRoute()
 // 当前筛选条件下的订单列表数据
 const rows = ref([])
 // 订单总条数与分页（审计#15）
@@ -212,11 +215,17 @@ async function onAddPayment() {
   load() // 刷新列表，paid_amount 由后端重新聚合
 }
 
-// 页面挂载后加载订单列表与客户、商品下拉
+// 页面挂载后加载订单列表与客户、商品下拉；带 customer_id 跳转过来时预填并直接打开新建弹窗（审计#3）
 onMounted(() => {
   load()
   loadCustomers()
   loadProducts()
+  const cid = Number(route.query.customer_id)
+  if (cid) {
+    form.customer_id = cid
+    ensureCustomer(cid) // 远程搜索模式下保证下拉回显该客户（审计#30）
+    dialog.value = true
+  }
 })
 </script>
 

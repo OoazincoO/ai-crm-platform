@@ -27,6 +27,54 @@
       </el-descriptions>
     </div>
 
+    <!-- 商机区（审计#3）：详情页不再是死胡同，可直接看/建该客户的商机 -->
+    <div class="page-card">
+      <div class="toolbar">
+        <span class="card-title" style="margin-bottom: 0">商机（{{ custOpps.length }} 个）</span>
+        <span class="spacer" />
+        <el-button type="primary" @click="$router.push({ path: '/opportunities', query: { customer_id: customer.id } })">
+          新建商机
+        </el-button>
+      </div>
+      <el-table v-if="custOpps.length" :data="custOpps" size="small" stripe>
+        <el-table-column prop="title" label="商机标题" min-width="160" />
+        <el-table-column prop="stage" label="阶段" width="100" />
+        <el-table-column label="金额" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
+        </el-table-column>
+        <el-table-column prop="probability" label="概率%" width="80" />
+        <el-table-column label="预计成交" width="110">
+          <template #default="{ row }">{{ row.expected_close_date ? String(row.expected_close_date).slice(0, 10) : '-' }}</template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="该客户暂无商机" :image-size="50" />
+    </div>
+
+    <!-- 订单区（审计#3）：可直接看/建该客户的订单 -->
+    <div class="page-card">
+      <div class="toolbar">
+        <span class="card-title" style="margin-bottom: 0">订单（{{ custOrders.length }} 笔）</span>
+        <span class="spacer" />
+        <el-button type="primary" @click="$router.push({ path: '/orders', query: { customer_id: customer.id } })">
+          新建订单
+        </el-button>
+      </div>
+      <el-table v-if="custOrders.length" :data="custOrders" size="small" stripe>
+        <el-table-column prop="order_no" label="订单号" width="190" />
+        <el-table-column label="金额" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
+        </el-table-column>
+        <el-table-column label="已回款" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.paid_amount || 0) }}</template>
+        </el-table-column>
+        <el-table-column prop="status" label="状态" width="90" />
+        <el-table-column label="创建时间" width="160">
+          <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="该客户暂无订单" :image-size="50" />
+    </div>
+
     <!-- 跟进记录卡：新增跟进表单 + 跟进时间线列表 -->
     <div class="page-card">
       <div class="card-title">跟进记录（{{ follows.length }} 条）</div>
@@ -79,8 +127,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { customerApi } from '../api'
-import { fmtTime } from '../utils/options'
+import { customerApi, opportunityApi, orderApi } from '../api'
+import { fmtMoney, fmtTime } from '../utils/options'
 
 // 当前路由：用于读取路径参数中的客户 id
 const route = useRoute()
@@ -92,15 +140,22 @@ const loading = ref(false)
 const customer = reactive({})
 // 该客户的跟进记录列表
 const follows = ref([])
+// 该客户的商机/订单列表（审计#3）：从全量可见数据按 customer_id 过滤
+const custOpps = ref([])
+const custOrders = ref([])
 // 新增跟进表单：content 跟进内容、next_time 下次跟进时间（可选）
 const followForm = reactive({ content: '', next_time: null })
 
-// 加载客户详情与跟进记录，并管理 loading 状态
+// 加载客户详情、跟进记录与该客户的商机/订单（审计#3），并管理 loading 状态
 async function load() {
   loading.value = true
   try {
     Object.assign(customer, await customerApi.get(id))
     follows.value = await customerApi.follows(id)
+    const opps = await opportunityApi.list()
+    custOpps.value = (opps.items || []).filter((o) => o.customer_id === Number(id))
+    const ords = await orderApi.list({ page: 1, size: 100 })
+    custOrders.value = (ords.items || []).filter((o) => o.customer_id === Number(id))
   } finally {
     loading.value = false
   }
