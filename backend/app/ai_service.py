@@ -232,11 +232,12 @@ def weekly_report(db: Session, user) -> dict:
 def recommend(db: Session, customer: Customer, top_n: int = 3) -> dict:
     """AI 功能五：商品推荐。
 
-    规则口径：取全部在售商品按 (是否已购, -价格) 升序排序，即未购商品
-    排在前面、同组内价格从高到低，已购商品排在后面；逐个生成推荐理由
-    （已购→续费/升级，行业与商品分类匹配→行业匹配，其余→按等级与消费
-    记录推荐），取前 top_n 个。因此在售商品足够时推荐以未购商品为主，
-    已购商品的续费/升级推荐一般排不进前 top_n。
+    规则口径（审计#22 混排）：未购商品按价格降序、已购商品按价格降序
+    分成两组；top_n≥2 且客户有已购商品时，留最后 1 个名额给价格最高
+    的已购商品做续费/升级推荐，其余名额给未购商品（未购不足时由已购
+    补齐），保证老客户最现实的续费场景能进 TopN；top_n=1 或无已购
+    商品时沿用未购优先。逐个生成推荐理由（已购→续费/升级，行业与
+    商品分类匹配→行业匹配，其余→按等级与消费记录推荐）。
     大模型通道：提示词附上完整在售目录（ID:名称(分类,价格)），请模型从
     目录里挑；采用后做严格校验（见下方行内注释），任一项不合格就整体
     回退规则结果，严防模型编造不存在的商品或篡改价格。
@@ -245,21 +246,31 @@ def recommend(db: Session, customer: Customer, top_n: int = 3) -> dict:
     返回：含 customer_id、recommendations（每项含 product_id、name、
         price、reason）、source 的字典。
     """
-    bought = {o.product_id for o in _orders_of(db, customer.id)}  # 客户已购商品 ID 集合，供排序与理由生成
+    bought = {o.product_id for o in _orders_of(db, customer.id)}  # 客户已购商品 ID 集合，供分组与理由生成
     products = db.query(Product).filter(Product.status == 1).all()
-    # 排序键 (是否已购, -价格) 升序：False（未购）< True（已购），故未购排前、已购排后；同组内 -price 实现价格降序
-    ranked = sorted(products, key=lambda p: (p.id in bought, -p.price))
-    items = []
-    for p in ranked:
+
+    def _reason(p):
+        # 推荐理由三分支：已购→续费/升级；行业与分类匹配→行业匹配；其余→按等级与消费记录
         if p.id in bought:
-            reason = f"已购买过{p.name}，可考虑续费/升级"
-        elif customer.industry and p.category and customer.industry in (p.category or ""):
-            reason = f"与客户所属行业「{customer.industry}」匹配"
-        else:
-            reason = f"结合客户「{customer.level}」等级与消费记录推荐"
-        items.append({"product_id": p.id, "name": p.name, "price": p.price, "reason": reason})
-        if len(items) >= top_n:
-            break
+            return f"已购买过{p.name}，可考虑续费/升级"
+        if customer.industry and p.category and customer.industry in (p.category or ""):
+            return f"与客户所属行业「{customer.industry}」匹配"
+        return f"结合客户「{customer.level}」等级与消费记录推荐"
+
+    # 未购/已购分组，各自按价格降序（审计#22）
+    unpurchased = sorted((p for p in products if p.id not in bought), key=lambda p: -p.price)
+    purchased = sorted((p for p in products if p.id in bought), key=lambda p: -p.price)
+    if top_n >= 2 and purchased:
+        # 混排：前 top_n-1 个名额给未购，最后 1 个名额固定留给已购续费/升级；
+        # 未购不足 top_n-1 时缺口由已购按价格顺序补齐，总数仍为 top_n
+        chosen = unpurchased[:top_n - 1]
+        rest = purchased[:]
+        while len(chosen) < top_n and rest:
+            chosen.append(rest.pop(0))
+    else:
+        chosen = (unpurchased + purchased)[:top_n]
+    items = [{"product_id": p.id, "name": p.name, "price": p.price, "reason": _reason(p)}
+             for p in chosen]
     rule = {"customer_id": customer.id, "recommendations": items, "source": "rule-mock"}
     # 把在售目录拼进提示词并写明每个商品的真实 ID，模型只能从目录里选，选完还要过下方的在库校验
     catalog = "；".join(f"{p.id}:{p.name}({p.category or ''},{p.price}元)" for p in products)
