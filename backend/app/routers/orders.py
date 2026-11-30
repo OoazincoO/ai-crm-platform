@@ -5,6 +5,7 @@
 这两项都不信任前端传值。数据范围同客户模块：admin 全部、manager 本部门、
 sales 仅自己名下。
 """
+import random
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -100,7 +101,8 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
     商品必须存在，否则返回 400。
     关键参数：body 为 OrderIn（客户、商品、数量、可选负责人）。
     金额由后端用商品当前单价×数量计算并保留两位小数，不接受前端传金额，
-    防止改价下单。订单号用毫秒时间戳生成（ORD 前缀）。
+    防止改价下单。订单号 = ORD + 毫秒时间戳 + 4 位随机后缀（审计#29，
+    避免同毫秒连点撞唯一约束报 500）。
     返回值：新建订单的 OrderOut（paid_amount 此时为 0）。
     """
     get_visible_customer(db, user, body.customer_id)
@@ -113,7 +115,7 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
     owner_id = body.owner_id or user.id
     owner = db.get(User, owner_id)
     o = Order(
-        order_no=f"ORD{int(time.time() * 1000)}",
+        order_no=f"ORD{int(time.time() * 1000)}{random.randint(0, 9999):04d}",
         customer_id=body.customer_id, product_id=body.product_id,
         owner_id=owner_id, dept_id=owner.dept_id if owner else user.dept_id,
         quantity=body.quantity, amount=round(product.price * body.quantity, 2),
