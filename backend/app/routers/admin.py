@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Customer, Dept, Role, User
+from ..models import Customer, Dept, Opportunity, Order, Role, User
 from ..schemas import DeptIn, DeptOut, RoleOut, UserIn, UserOut
 from ..security import get_current_user, hash_password, require_roles
 from .auth import user_out
@@ -148,10 +148,12 @@ def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(
     HTTP 方法与路径：DELETE /api/users/{user_id}。
     权限要求：仅 admin。
     删除前校验：不能删除自己的账号；不能删除最后一个管理员账号
-    （否则系统将无人能进后台管理）。两项不满足均返回 400，用户不存在返回 404。
+    （否则系统将无人能进后台管理）；名下业务数据校验（审计#27，与
+    删部门/删客户同一口径）：名下只要还有客户、商机或订单就拒绝删除
+    并逐项列出数量——否则 owner_id 悬空，那批客户会从所有人列表里
+    消失、无人认领；提示先转移负责人，或改用禁用账号代替删除。
+    上述不满足均返回 400，用户不存在返回 404。
     返回值：{"msg": "已删除"}。
-    注意：删除前没有检查该用户名下是否还有客户/商机/订单等业务数据
-    （以代码实际为准）。
     """
     u = db.get(User, user_id)
     if not u:
@@ -165,6 +167,20 @@ def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(
         admin_count = db.query(User).filter(User.role_id.in_(admin_role_ids)).count()
         if admin_count <= 1:
             raise HTTPException(status_code=400, detail="不能删除最后一个管理员账号")
+    # 第三道保护（审计#27）：名下业务数据未清零不许删，逐项列数
+    refs = []
+    n_customers = db.query(Customer).filter(Customer.owner_id == user_id).count()
+    n_opps = db.query(Opportunity).filter(Opportunity.owner_id == user_id).count()
+    n_orders = db.query(Order).filter(Order.owner_id == user_id).count()
+    if n_customers:
+        refs.append(f"{n_customers} 个客户")
+    if n_opps:
+        refs.append(f"{n_opps} 个商机")
+    if n_orders:
+        refs.append(f"{n_orders} 笔订单")
+    if refs:
+        raise HTTPException(status_code=400,
+                            detail=f"用户「{u.username}」名下仍有{'、'.join(refs)}，请先转移负责人，或改用禁用账号代替删除")
     db.delete(u)
     db.commit()
     return {"msg": "已删除"}
