@@ -12,6 +12,8 @@ export const authApi = {
   login: (username, password) => data(http.post('/auth/login', { username, password })),
   // 获取当前登录用户信息；无参数，返回用户对象
   me: () => data(http.get('/auth/me')),
+  // 滑动续期（审计#2）：凭有效令牌换新令牌（http 拦截器内部节流调用，页面一般不直接用）
+  refresh: () => data(http.post('/auth/refresh')),
   // 修改密码：参数 old_password 原密码、new_password 新密码
   changePassword: (old_password, new_password) =>
     data(http.put('/auth/password', { old_password, new_password }))

@@ -20,13 +20,31 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+// 滑动续期（审计#2）：业务请求成功后，若距上次续期已超过 5 分钟，
+// 静默调一次 /auth/refresh 换新令牌并写回 localStorage，让长挂页面
+// 不被固定有效期一刀切踢下线；续期失败不打扰用户（原令牌可能仍有效）。
+let lastRefreshAt = 0
+function maybeRefresh(response) {
+  const url = response.config?.url || ''
+  if (url.includes('/auth/') || !localStorage.getItem('crm_token')) return
+  const now = Date.now()
+  if (now - lastRefreshAt < 5 * 60 * 1000) return
+  lastRefreshAt = now
+  http.post('/auth/refresh').then((r) => {
+    if (r.data?.access_token) localStorage.setItem('crm_token', r.data.access_token)
+  }).catch(() => {})
+}
+
 // 响应拦截器：401 跳登录，其余错误统一提示后端 detail
-// 成功时直接透传 response；失败时按状态码分支：
+// 成功时先尝试滑动续期（审计#2）再透传 response；失败时按状态码分支：
 // - 401：清除本地 token 与用户信息，若当前不在登录页则提示登录失效并跳转 /login；
 // - 其他状态：优先弹出后端返回的 detail 字符串，否则弹出 axios 的 error.message 或「请求失败」。
 // 最后统一 Promise.reject(error)，让调用方仍能感知失败。
 http.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    maybeRefresh(response)
+    return response
+  },
   (error) => {
     const status = error.response?.status
     const detail = error.response?.data?.detail

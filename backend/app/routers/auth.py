@@ -44,6 +44,19 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     return {"access_token": create_token(user), "token_type": "bearer", "user": user_out(user)}
 
 
+@router.post("/refresh")
+def refresh(user: User = Depends(get_current_user)):
+    """滑动续期（审计#2）：凭仍有效的令牌换发一枚新令牌。
+
+    HTTP 方法与路径：POST /api/auth/refresh。
+    权限要求：任意已登录角色（令牌必须未过期、未被改密作废）。
+    前端在业务请求成功后节流调用本接口滚动续期，长挂页面不再被
+    固定 12 小时有效期一刀切踢下线；令牌一旦过期仍须重新登录。
+    返回值：与登录相同结构（access_token、token_type、user）。
+    """
+    return {"access_token": create_token(user), "token_type": "bearer", "user": user_out(user)}
+
+
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     """获取当前登录用户的信息。
