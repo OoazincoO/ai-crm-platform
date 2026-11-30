@@ -101,13 +101,26 @@ def update_opportunity(oid: int, body: OpportunityIn, db: Session = Depends(get_
     权限要求：任意已登录角色，且商机须在其可见范围内，否则返回 404。
     关键参数：body 为 OpportunityIn（此处只取上述五个字段，
     不改所属客户与负责人）。
+    阶段校验（审计#8）：与新建/改阶段接口同一口径，stage 必须是
+    STAGES 之一，非法值 400——杜绝脏阶段让商机在看板与漏斗里蒸发。
+    概率联动（审计#9）：阶段发生变化、且请求里的 probability 与原值
+    相同（即前端没有显式改概率）时，按 STAGE_PROB 刷新为新阶段默认
+    赢率；前端显式改了概率（与原值不同）则尊重请求值。不限制阶段
+    流转顺序（与 /stage 接口保持一致）。
     返回值：修改后的 OpportunityOut。
-    注意：本接口直接写入 body.stage，没有像新建/改阶段那样校验阶段合法性，
-    也没有阶段流转顺序限制（以代码实际为准）。
     """
+    if body.stage not in STAGES:
+        raise HTTPException(status_code=400, detail=f"阶段必须是 {STAGES} 之一")
     o = get_visible_opp(db, user, oid)
+    # 概率联动判定要在覆盖旧值之前做：先记下原阶段与原概率
+    stage_changed = body.stage != o.stage
+    probability_untouched = body.probability == o.probability
     o.title, o.stage, o.amount = body.title, body.stage, body.amount
-    o.probability, o.expected_close_date = body.probability, body.expected_close_date
+    o.probability = (STAGE_PROB[body.stage] if stage_changed and probability_untouched
+                     else body.probability)
+    o.expected_close_date = body.expected_close_date
+    # 流失原因（审计#10）：仅当阶段为「流失」时保留，其余阶段清空
+    o.lose_reason = body.lose_reason if body.stage == "流失" else None
     db.commit()
     db.refresh(o)
     return o
@@ -131,6 +144,8 @@ def update_stage(oid: int, body: StageIn, db: Session = Depends(get_db), user: U
     o.stage = body.stage
     # 赢率跟随阶段刷新，避免出现「已成交却只有 10% 赢率」这类自相矛盾的数据
     o.probability = body.probability if body.probability is not None else STAGE_PROB[body.stage]
+    # 流失原因（审计#10）：推进到「流失」时保存前端弹窗填的原因（可为空），离开流失则清空
+    o.lose_reason = body.lose_reason if body.stage == "流失" else None
     db.commit()
     db.refresh(o)
     return o

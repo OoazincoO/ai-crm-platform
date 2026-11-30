@@ -140,6 +140,7 @@ class Opportunity(Base):
     # stage: 初次接触/需求确认/方案报价/合同签订/成交/流失
     amount = Column(Float, default=0)  # 预计成交金额（元）
     probability = Column(Integer, default=10)  # 成交概率（整数百分比，如 50 表示 50%），新建商机默认 10
+    lose_reason = Column(String(255), nullable=True)  # 流失原因（审计#10）：仅阶段为「流失」时填写，其余为空；旧库由 ensure_added_columns 补列
     expected_close_date = Column(DateTime, nullable=True)  # 预计成交日期，可为空
     status = Column(Integer, default=1)  # 状态：1=正常，其他值表示停用
     created_at = Column(DateTime, default=now)  # 商机创建时间

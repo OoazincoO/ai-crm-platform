@@ -144,6 +144,7 @@ class OpportunityIn(BaseModel):
     stage: str = "初次接触"  # 销售阶段：初次接触/需求确认/方案报价/合同签订/成交/流失
     amount: float = 0  # 预计成交金额（元）
     probability: int = 10  # 成交概率（整数百分比），默认 10
+    lose_reason: Optional[str] = None  # 流失原因（审计#10），仅阶段为「流失」时有意义
     expected_close_date: Optional[datetime] = None  # 预计成交日期
     owner_id: Optional[int] = None  # 负责人 id，为空时由后端默认设为当前登录用户
 
@@ -162,6 +163,7 @@ class StageIn(BaseModel):
     """推进商机阶段请求体：只改阶段（及可选的概率），不走整体编辑接口。"""
     stage: str  # 目标阶段
     probability: Optional[int] = None  # 同时调整成交概率时才传，不传则保持原值
+    lose_reason: Optional[str] = None  # 流失原因（审计#10）：推进到「流失」时可一并提交
 
 
 class ProductIn(BaseModel):
