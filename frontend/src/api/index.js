@@ -37,6 +37,8 @@ export const statsApi = {
 export const customerApi = {
   // 分页查询客户列表：参数 params 含 keyword/tag/page/size 等查询条件
   list: (params) => data(http.get('/customers', { params })),
+  // 聚合当前可见客户的全部标签（审计#7）：供列表页标签筛选下拉使用
+  tags: () => data(http.get('/customers/tags')),
   // 按 id 查询单个客户详情
   get: (id) => data(http.get(`/customers/${id}`)),
   // 新建客户：参数 body 为客户字段对象

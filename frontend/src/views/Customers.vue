@@ -5,8 +5,11 @@
     <div class="toolbar">
       <el-input v-model="query.keyword" placeholder="搜索客户姓名 / 公司" clearable style="width: 240px"
         @keyup.enter="search" @clear="search" />
-      <el-input v-model="query.tag" placeholder="按标签筛选" clearable style="width: 160px"
-        @keyup.enter="search" @clear="search" />
+      <!-- 标签筛选改下拉多选（审计#7）：选项来自后端聚合接口，不再手打全名 -->
+      <el-select v-model="query.tags" multiple clearable collapse-tags placeholder="按标签筛选"
+        style="width: 200px" @change="search">
+        <el-option v-for="t in tagOptions" :key="t" :label="t" :value="t" />
+      </el-select>
       <el-button type="primary" @click="search">搜索</el-button>
       <span class="spacer" />
       <el-button @click="onExport">导出 Excel</el-button>
@@ -96,8 +99,10 @@ const rows = ref([])
 const total = ref(0)
 // 列表加载状态
 const loading = ref(false)
-// 查询条件：keyword 关键词、tag 标签、page 页码、size 每页条数
-const query = reactive({ keyword: '', tag: '', page: 1, size: 20 })
+// 查询条件：keyword 关键词、tags 标签多选（审计#7）、page 页码、size 每页条数
+const query = reactive({ keyword: '', tags: [], page: 1, size: 20 })
+// 标签筛选下拉的全部选项（后端聚合当前可见客户的标签）
+const tagOptions = ref([])
 // 是否显示客户新建/编辑弹窗
 const dialog = ref(false)
 // 客户表单对象（含义：新建/编辑共用，含 id 表示编辑）
@@ -105,16 +110,22 @@ const form = reactive({})
 // 用户下拉数据与加载方法（供表单中选择负责人；非管理员时为空则不显示该项）
 const { users, loadUsers } = useUserOptions()
 
-// 按当前 query 加载客户列表，并更新 rows 与 total
+// 按当前 query 加载客户列表，并更新 rows 与 total（标签多选拼成逗号串传后端）
 async function load() {
   loading.value = true
   try {
-    const res = await customerApi.list({ ...query })
+    const { tags, ...rest } = query
+    const res = await customerApi.list({ ...rest, tag: tags.join(',') })
     rows.value = res.items || []
     total.value = res.total || 0
   } finally {
     loading.value = false
   }
+}
+// 加载标签筛选选项（审计#7）
+async function loadTags() {
+  const res = await customerApi.tags()
+  tagOptions.value = res.items || []
 }
 // 执行搜索：页码重置为 1 后重新加载
 function search() {
@@ -187,9 +198,10 @@ async function onDelete(row) {
   load()
 }
 
-// 页面挂载后加载客户列表与用户下拉
+// 页面挂载后加载客户列表、标签选项与用户下拉
 onMounted(() => {
   load()
+  loadTags()
   loadUsers()
 })
 </script>

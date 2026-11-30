@@ -44,7 +44,8 @@ def list_customers(
     权限要求：任意已登录角色；数据范围由 scope_filter 限定
     （admin 全部、manager 本部门、sales 仅自己名下）。
     关键参数：page 页码（从 1 起）、size 每页条数（1–100）、
-    keyword 按姓名或公司模糊搜索、tag 按单个标签过滤。
+    keyword 按姓名或公司模糊搜索、tag 按标签过滤（审计#7 起支持英文
+    逗号分隔的多个标签，命中任一即保留）。
     返回值：{"total", "page", "size", "items"}，items 为 CustomerOut 列表。
     """
     # 先用 scope_filter 在 SQL 层收窄数据范围，后续过滤都只作用于可见数据
@@ -54,12 +55,27 @@ def list_customers(
     items = q.order_by(Customer.id.desc()).all()
     # 标签存在 JSON 数组字段里，无法直接用 SQL 过滤，只能取出后在内存中筛
     if tag:
-        items = [c for c in items if tag in (c.tags_json or [])]
+        wanted = [t.strip() for t in tag.split(",") if t.strip()]
+        items = [c for c in items if any(t in (c.tags_json or []) for t in wanted)]
     total = len(items)
     # 分页也在内存中切片（因为标签过滤已把全量结果取回内存）
     items = items[(page - 1) * size: page * size]
     return {"total": total, "page": page, "size": size,
             "items": [CustomerOut.model_validate(c) for c in items]}
+
+
+@router.get("/tags")
+def list_customer_tags(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """聚合当前用户可见客户的全部标签（审计#7）。
+
+    HTTP 方法与路径：GET /api/customers/tags（须定义在 /{cid} 之前，
+    避免 "tags" 被当成客户 id 解析）。
+    权限要求：任意已登录角色；聚合范围与客户列表一致（scope_filter）。
+    返回值：{"items": [标签, ...]}，去重后按字典序排列，供前端筛选下拉。
+    """
+    items = scope_filter(db.query(Customer), Customer, user).all()
+    tags = sorted({t for c in items for t in (c.tags_json or [])})
+    return {"items": tags}
 
 
 # 导入与导出共用同一套中文列名，保证「导出文件可直接改完再导入」往返一致
