@@ -49,6 +49,10 @@ export const customerApi = {
   follows: (id) => data(http.get(`/customers/${id}/follows`)),
   // 为某客户新增跟进记录：参数 id、body（含 content、next_time 等）
   addFollow: (id, body) => data(http.post(`/customers/${id}/follows`, body)),
+  // 修改某客户的一条跟进记录（审计#4）：参数 id 客户 id、fid 跟进记录 id、body
+  updateFollow: (id, fid, body) => data(http.put(`/customers/${id}/follows/${fid}`, body)),
+  // 删除某客户的一条跟进记录（审计#4）：参数 id 客户 id、fid 跟进记录 id
+  removeFollow: (id, fid) => data(http.delete(`/customers/${id}/follows/${fid}`)),
   // 导出客户 Excel：以 blob 形式返回文件内容，供页面触发浏览器下载
   exportExcel: () => http.get('/customers/export', { responseType: 'blob' }).then((r) => r.data),
   // 导入客户 Excel：参数 file 为文件对象，内部组装 FormData 后上传，返回导入统计结果

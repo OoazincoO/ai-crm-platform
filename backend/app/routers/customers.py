@@ -264,3 +264,50 @@ def add_follow(cid: int, body: FollowIn, db: Session = Depends(get_db), user: Us
     db.commit()
     db.refresh(log)
     return log
+
+
+def _get_follow_for_edit(db: Session, user: User, cid: int, fid: int) -> FollowLog:
+    """取一条可编辑/删除的跟进记录（审计#4）。
+
+    先按客户可见性校验（不可见客户 404），记录不存在或不属于该客户
+    同样 404；权限口径：跟进记录本人、客户负责人，或可见范围内的
+    admin/manager 可以改删，其余返回 403。
+    """
+    c = get_visible_customer(db, user, cid)
+    log = db.get(FollowLog, fid)
+    if not log or log.customer_id != cid:
+        raise HTTPException(status_code=404, detail="跟进记录不存在")
+    if not (user.role.code in ("admin", "manager") or log.user_id == user.id or c.owner_id == user.id):
+        raise HTTPException(status_code=403, detail="只能修改自己的跟进记录或自己负责客户的跟进记录")
+    return log
+
+
+@router.put("/{cid}/follows/{fid}", response_model=FollowOut)
+def update_follow(cid: int, fid: int, body: FollowIn, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """修改一条跟进记录的内容与下次跟进时间（审计#4）。
+
+    HTTP 方法与路径：PUT /api/customers/{cid}/follows/{fid}。
+    权限要求：客户须可见，且须为记录本人/客户负责人/admin/manager。
+    返回值：修改后的 FollowOut。
+    """
+    log = _get_follow_for_edit(db, user, cid, fid)
+    log.content = body.content
+    log.next_time = body.next_time
+    db.commit()
+    db.refresh(log)
+    return log
+
+
+@router.delete("/{cid}/follows/{fid}")
+def delete_follow(cid: int, fid: int, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    """删除一条跟进记录（审计#4），权限口径同修改接口。
+
+    HTTP 方法与路径：DELETE /api/customers/{cid}/follows/{fid}。
+    返回值：{"msg": "已删除"}。
+    """
+    log = _get_follow_for_edit(db, user, cid, fid)
+    db.delete(log)
+    db.commit()
+    return {"msg": "已删除"}

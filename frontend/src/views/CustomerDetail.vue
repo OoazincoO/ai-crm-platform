@@ -46,17 +46,39 @@
         <el-timeline-item v-for="f in follows" :key="f.id" :timestamp="fmtTime(f.follow_time || f.created_at)">
           {{ f.content }}
           <span v-if="f.next_time" class="next">（下次跟进：{{ fmtTime(f.next_time) }}）</span>
+          <!-- 跟进记录可改可删（审计#4）：写错不再只能补一条更正 -->
+          <span class="follow-ops">
+            <el-button link type="primary" size="small" @click="openFollowEdit(f)">编辑</el-button>
+            <el-button link type="danger" size="small" @click="onFollowDelete(f)">删除</el-button>
+          </span>
         </el-timeline-item>
       </el-timeline>
       <el-empty v-else description="暂无跟进记录" :image-size="60" />
     </div>
+
+    <!-- 跟进记录编辑弹窗（审计#4） -->
+    <el-dialog v-model="followDialog" title="编辑跟进记录" width="520px">
+      <el-form :model="followEditForm" label-width="90px">
+        <el-form-item label="跟进内容" required>
+          <el-input v-model="followEditForm.content" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="下次跟进">
+          <el-date-picker v-model="followEditForm.next_time" type="datetime" placeholder="可选" clearable
+            value-format="YYYY-MM-DDTHH:mm:ss" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="followDialog = false">取消</el-button>
+        <el-button type="primary" :loading="followSaving" @click="onFollowSave">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { customerApi } from '../api'
 import { fmtTime } from '../utils/options'
 
@@ -96,6 +118,43 @@ async function onAddFollow() {
   follows.value = await customerApi.follows(id)
 }
 
+// 跟进记录编辑弹窗（审计#4）：是否显示、表单、保存中状态
+const followDialog = ref(false)
+const followEditForm = reactive({ id: null, content: '', next_time: null })
+const followSaving = ref(false)
+// 打开跟进编辑弹窗：用记录数据填充表单（next_time 转本地字符串格式供日期控件回显）
+function openFollowEdit(f) {
+  followEditForm.id = f.id
+  followEditForm.content = f.content
+  followEditForm.next_time = f.next_time ? String(f.next_time).replace(' ', 'T').slice(0, 19) : null
+  followDialog.value = true
+}
+// 保存跟进修改：成功后关弹窗并刷新跟进列表
+async function onFollowSave() {
+  if (!followEditForm.content.trim()) {
+    ElMessage.warning('请填写跟进内容')
+    return
+  }
+  followSaving.value = true
+  try {
+    await customerApi.updateFollow(id, followEditForm.id, {
+      content: followEditForm.content, next_time: followEditForm.next_time || null
+    })
+    ElMessage.success('跟进记录已更新')
+    followDialog.value = false
+    follows.value = await customerApi.follows(id)
+  } finally {
+    followSaving.value = false
+  }
+}
+// 删除跟进记录：先弹确认框，确认后调用删除接口并刷新列表
+async function onFollowDelete(f) {
+  await ElMessageBox.confirm('确定删除这条跟进记录吗？', '提示', { type: 'warning' })
+  await customerApi.removeFollow(id, f.id)
+  ElMessage.success('已删除')
+  follows.value = await customerApi.follows(id)
+}
+
 // 页面挂载后加载客户详情
 onMounted(load)
 </script>
@@ -104,4 +163,5 @@ onMounted(load)
 .card-title { font-weight: 600; margin-bottom: 14px; }
 .follow-form { margin-bottom: 8px; }
 .next { color: #909399; font-size: 13px; }
+.follow-ops { margin-left: 8px; }
 </style>
