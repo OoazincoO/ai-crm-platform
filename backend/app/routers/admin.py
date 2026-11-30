@@ -1,0 +1,223 @@
+"""后台管理路由模块：负责角色查看，以及用户、部门的增删改查。
+
+在系统中的位置：这是系统级配置入口，前缀 /api（接口分别为 /api/roles、
+/api/users、/api/depts），全部接口只允许 admin 角色访问；普通业务角色
+（manager/sales）调用一律 403。删用户、删部门前有专门的保护校验，
+见各删除函数说明。
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Customer, Dept, Role, User
+from ..schemas import DeptIn, DeptOut, RoleOut, UserIn, UserOut
+from ..security import hash_password, require_roles
+from .auth import user_out
+
+router = APIRouter(prefix="/api", tags=["用户/部门/角色"])
+# 全模块共用同一个管理员依赖：每个接口都挂它，避免漏挂导致越权
+admin_only = require_roles("admin")
+
+
+@router.get("/roles", response_model=list[RoleOut])
+def list_roles(db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """查询全部角色列表（供用户管理页的角色下拉框使用）。
+
+    HTTP 方法与路径：GET /api/roles。
+    权限要求：仅 admin。
+    返回值：RoleOut 列表。角色在本系统内只读，没有增删改接口。
+    """
+    return db.query(Role).all()
+
+
+# ---- 用户 ----
+@router.get("/users", response_model=list[UserOut])
+def list_users(db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """查询全部用户列表（不分页）。
+
+    HTTP 方法与路径：GET /api/users。
+    权限要求：仅 admin。
+    返回值：UserOut 列表（经 user_out 转换，含 role_code，不含密码哈希）。
+    """
+    return [user_out(u) for u in db.query(User).all()]
+
+
+@router.post("/users", response_model=UserOut)
+def create_user(body: UserIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """新建用户账号。
+
+    HTTP 方法与路径：POST /api/users。
+    权限要求：仅 admin。
+    关键参数：body 为 UserIn（用户名、姓名、角色、部门、联系方式、状态等）；
+    用户名必须唯一，重复返回 400；未传密码时默认密码为 123456（只存哈希）。
+    返回值：新建用户的 UserOut。
+    """
+    if db.query(User).filter(User.username == body.username).first():
+        raise HTTPException(status_code=400, detail="用户名已存在")
+    u = User(
+        username=body.username,
+        password_hash=hash_password(body.password or "123456"),
+        real_name=body.real_name, role_id=body.role_id, dept_id=body.dept_id,
+        phone=body.phone, email=body.email, status=body.status,
+    )
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    return user_out(u)
+
+
+@router.get("/users/{user_id}", response_model=UserOut)
+def get_user(user_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """查看单个用户详情。
+
+    HTTP 方法与路径：GET /api/users/{user_id}。
+    权限要求：仅 admin。
+    返回值：该用户的 UserOut；用户不存在返回 404。
+    """
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return user_out(u)
+
+
+@router.put("/users/{user_id}", response_model=UserOut)
+def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """修改用户资料（姓名、角色、部门、联系方式、状态）。
+
+    HTTP 方法与路径：PUT /api/users/{user_id}。
+    权限要求：仅 admin。
+    关键参数：body 为 UserIn；用户名不在可改字段之列；密码仅在 body.password
+    非空时才重置（重新哈希），不传则保留原密码，方便只改资料不改密码。
+    返回值：修改后的 UserOut；用户不存在返回 404。
+    """
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    u.real_name, u.role_id, u.dept_id = body.real_name, body.role_id, body.dept_id
+    u.phone, u.email, u.status = body.phone, body.email, body.status
+    if body.password:
+        u.password_hash = hash_password(body.password)
+    db.commit()
+    db.refresh(u)
+    return user_out(u)
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(admin_only)):
+    """删除用户账号（带两道保护校验）。
+
+    HTTP 方法与路径：DELETE /api/users/{user_id}。
+    权限要求：仅 admin。
+    删除前校验：不能删除自己的账号；不能删除最后一个管理员账号
+    （否则系统将无人能进后台管理）。两项不满足均返回 400，用户不存在返回 404。
+    返回值：{"msg": "已删除"}。
+    注意：删除前没有检查该用户名下是否还有客户/商机/订单等业务数据
+    （以代码实际为准）。
+    """
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    # 第一道保护：防止管理员误删自己、当场把自己锁在系统外
+    if u.id == me.id:
+        raise HTTPException(status_code=400, detail="不能删除自己的账号")
+    if u.role and u.role.code == "admin":
+        # 第二道保护：统计现存管理员数，只剩一个时禁止删除，避免后台无人可管
+        admin_role_ids = [r.id for r in db.query(Role).filter(Role.code == "admin").all()]
+        admin_count = db.query(User).filter(User.role_id.in_(admin_role_ids)).count()
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="不能删除最后一个管理员账号")
+    db.delete(u)
+    db.commit()
+    return {"msg": "已删除"}
+
+
+# ---- 部门 ----
+@router.get("/depts", response_model=list[DeptOut])
+def list_depts(db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """查询全部部门列表。
+
+    HTTP 方法与路径：GET /api/depts。
+    权限要求：仅 admin。
+    返回值：DeptOut 列表。
+    """
+    return db.query(Dept).all()
+
+
+@router.post("/depts", response_model=DeptOut)
+def create_dept(body: DeptIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """新建部门。
+
+    HTTP 方法与路径：POST /api/depts。
+    权限要求：仅 admin。
+    关键参数：body 为 DeptIn（名称、负责人、上级部门），字段直接展开建模。
+    返回值：新建部门的 DeptOut。
+    """
+    d = Dept(**body.model_dump())
+    db.add(d)
+    db.commit()
+    db.refresh(d)
+    return d
+
+
+@router.get("/depts/{dept_id}", response_model=DeptOut)
+def get_dept(dept_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """查看单个部门详情。
+
+    HTTP 方法与路径：GET /api/depts/{dept_id}。
+    权限要求：仅 admin。
+    返回值：该部门的 DeptOut；部门不存在返回 404。
+    """
+    d = db.get(Dept, dept_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="部门不存在")
+    return d
+
+
+@router.put("/depts/{dept_id}", response_model=DeptOut)
+def update_dept(dept_id: int, body: DeptIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """修改部门的名称、负责人与上级部门。
+
+    HTTP 方法与路径：PUT /api/depts/{dept_id}。
+    权限要求：仅 admin。
+    返回值：修改后的 DeptOut；部门不存在返回 404。
+    """
+    d = db.get(Dept, dept_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="部门不存在")
+    d.name, d.manager_id, d.parent_id = body.name, body.manager_id, body.parent_id
+    db.commit()
+    db.refresh(d)
+    return d
+
+
+@router.delete("/depts/{dept_id}")
+def delete_dept(dept_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """删除部门（带关联引用校验）。
+
+    HTTP 方法与路径：DELETE /api/depts/{dept_id}。
+    权限要求：仅 admin。
+    删除前校验：部门下只要还有用户、客户或下级部门中任一类引用，
+    就拒绝删除并返回 400，detail 会逐项列出各有多少个，要求先转移或删除；
+    这是为了避免删部门后留下 dept_id 悬空的业务数据。部门不存在返回 404。
+    返回值：{"msg": "已删除"}。
+    """
+    d = db.get(Dept, dept_id)
+    if not d:
+        raise HTTPException(status_code=404, detail="部门不存在")
+    # 三类引用逐项计数，命中的拼进报错文案，让管理员一次看清要先清理什么
+    refs = []
+    n_users = db.query(User).filter(User.dept_id == dept_id).count()
+    n_customers = db.query(Customer).filter(Customer.dept_id == dept_id).count()
+    n_children = db.query(Dept).filter(Dept.parent_id == dept_id).count()
+    if n_users:
+        refs.append(f"{n_users} 个用户")
+    if n_customers:
+        refs.append(f"{n_customers} 个客户")
+    if n_children:
+        refs.append(f"{n_children} 个下级部门")
+    if refs:
+        raise HTTPException(status_code=400,
+                            detail=f"部门「{d.name}」下仍有{'、'.join(refs)}，请先转移或删除后再删除部门")
+    db.delete(d)
+    db.commit()
+    return {"msg": "已删除"}
