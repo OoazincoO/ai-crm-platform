@@ -9,17 +9,22 @@
 """
 import hashlib
 import hmac
+import logging
 import os
 from datetime import datetime, timedelta
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from .config import JWT_EXPIRE_MINUTES, JWT_SECRET
 from .database import get_db
 from .models import User
+
+# 安全相关事件（登录失败、令牌无效、越权）统一走这个日志器，
+# 日志里只记用户名/角色/路径，不记令牌原文与密码
+logger = logging.getLogger("crm.security")
 
 # OAuth2 密码模式的令牌获取地址：告诉 FastAPI（及 /docs 文档页）令牌要
 # 从登录接口拿；请求进来时它只负责从 Authorization: Bearer 头里取出令牌字符串
@@ -116,8 +121,11 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
         user = db.get(User, int(payload["sub"]))
     except Exception:
+        # 过期、签名不符、载荷结构异常都落到这里；不打印 token 本身，避免日志泄露凭据
+        logger.warning("令牌校验失败，按未登录处理")
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     if not user or user.status != 1:
+        logger.warning("令牌有效但账号不可用：sub=%s", payload.get("sub"))
         raise HTTPException(status_code=401, detail="账号不存在或已禁用")
     # 令牌版本校验（审计#1）：改密会让用户表 token_version +1，
     # 此前签发的令牌载荷 ver 落后于库中版本 → 视为失效，要求重新登录
@@ -140,9 +148,15 @@ def require_roles(*codes):
     Returns:
         callable: 可直接传给 Depends 的校验函数，通过时返回当前用户。
     """
-    def checker(user: User = Depends(get_current_user)):
-        """校验当前用户角色是否在允许名单内，在则放行并返回该用户。"""
+    def checker(request: Request, user: User = Depends(get_current_user)):
+        """校验当前用户角色是否在允许名单内，在则放行并返回该用户。
+
+        被拒时写一条 warning 日志（谁、什么角色、访问了哪个路径），
+        越权尝试属于安全事件，答辩演示时也能从日志里看到拦截过程。
+        """
         if user.role.code not in codes:
+            logger.warning("越权访问被拒：username=%s role=%s path=%s",
+                           user.username, user.role.code, request.url.path)
             raise HTTPException(status_code=403, detail="无权限执行此操作")
         return user
 

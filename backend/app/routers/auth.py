@@ -3,7 +3,9 @@
 在系统中的位置：所有业务接口都依赖 security.get_current_user 解析本模块
 登录时签发的 JWT，因此本模块是前端进入系统的入口，前缀为 /api/auth。
 """
-from fastapi import APIRouter, Depends, HTTPException
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -12,6 +14,17 @@ from ..schemas import LoginIn, PasswordIn, UserOut
 from ..security import create_token, get_current_user, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["认证"])
+logger = logging.getLogger("crm.auth")
+
+
+def client_ip(request: Request) -> str:
+    """取调用方 IP 用于日志：优先取反向代理写入的 X-Real-IP，退回直连地址。
+
+    Nginx 转发后 request.client 拿到的是容器内网地址，真实来源在
+    X-Real-IP 头里（见 frontend/nginx.conf），所以先看头再看 client。
+    取不到时返回 "-"，保证日志字段永远有值。
+    """
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "-")
 
 
 def user_out(u: User) -> UserOut:
@@ -27,20 +40,27 @@ def user_out(u: User) -> UserOut:
 
 
 @router.post("/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     """用户登录。
 
     HTTP 方法与路径：POST /api/auth/login（无需登录即可访问）。
     权限要求：匿名可调用；账号 status 必须为 1（启用），否则返回 403。
     关键参数：body.username 用户名、body.password 明文密码（仅用于校验）。
     返回值：access_token（JWT）、token_type=bearer 及当前用户信息。
+    安全留痕：登录失败与账号禁用都会写 warning 日志（含用户名与来源 IP），
+    便于事后追查暴力破解；日志只记用户名，绝不记录密码或令牌。
     """
     user = db.query(User).filter(User.username == body.username).first()
     # 用户不存在和密码错误统一报同一句话，避免攻击者据此试探哪些用户名存在
     if not user or not verify_password(body.password, user.password_hash):
+        logger.warning("登录失败：username=%s ip=%s 原因=账号不存在或密码错误",
+                       body.username, client_ip(request))
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     if user.status != 1:
+        logger.warning("登录被拒：username=%s ip=%s 原因=账号已禁用", body.username, client_ip(request))
         raise HTTPException(status_code=403, detail="账号已禁用")
+    logger.info("登录成功：username=%s role=%s ip=%s",
+                user.username, user.role.code if user.role else "", client_ip(request))
     return {"access_token": create_token(user), "token_type": "bearer", "user": user_out(user)}
 
 
@@ -69,7 +89,7 @@ def me(user: User = Depends(get_current_user)):
 
 
 @router.put("/password")
-def change_password(body: PasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def change_password(body: PasswordIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """修改当前登录用户自己的密码。
 
     HTTP 方法与路径：PUT /api/auth/password。
@@ -79,10 +99,12 @@ def change_password(body: PasswordIn, user: User = Depends(get_current_user), db
     """
     # 先验原密码再改，防止令牌被他人拿到后直接篡改密码把账号锁死
     if not verify_password(body.old_password, user.password_hash):
+        logger.warning("改密失败：username=%s ip=%s 原因=原密码错误", user.username, client_ip(request))
         raise HTTPException(status_code=400, detail="原密码错误")
     # 只存哈希，不存明文
     user.password_hash = hash_password(body.new_password)
     # 令牌版本 +1（审计#1）：改密前签发的全部旧令牌立即失效，必须重新登录
     user.token_version = (user.token_version or 0) + 1
     db.commit()
+    logger.info("改密成功：username=%s ip=%s", user.username, client_ip(request))
     return {"msg": "密码已修改"}

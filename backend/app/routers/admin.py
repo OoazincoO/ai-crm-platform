@@ -1,9 +1,10 @@
 """后台管理路由模块：负责角色查看，以及用户、部门的增删改查。
 
 在系统中的位置：这是系统级配置入口，前缀 /api（接口分别为 /api/roles、
-/api/users、/api/depts），全部接口只允许 admin 角色访问；普通业务角色
-（manager/sales）调用一律 403。删用户、删部门前有专门的保护校验，
-见各删除函数说明。
+/api/users、/api/depts）。权限分两档：
+- 用户管理：admin 管全部；manager 只管本部门员工（见各接口内的角色分支）；
+- 部门管理与角色列表：仅 admin。
+删除用户、删除部门前有专门的保护校验，见各删除函数说明。
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -17,17 +18,24 @@ from .auth import user_out
 router = APIRouter(prefix="/api", tags=["用户/部门/角色"])
 # 全模块共用同一个管理员依赖：每个接口都挂它，避免漏挂导致越权
 admin_only = require_roles("admin")
+# 用户管理额外放开给部门经理：经理只能操作本部门、且只能管销售专员账号，
+# 具体边界在每个接口内用 me.role.code 分支判断（部门与角色维护仍仅 admin）
+admin_or_manager = require_roles("admin", "manager")
 
 
 @router.get("/roles", response_model=list[RoleOut])
-def list_roles(db: Session = Depends(get_db), _: User = Depends(admin_only)):
-    """查询全部角色列表（供用户管理页的角色下拉框使用）。
+def list_roles(db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
+    """查询角色列表（供用户管理页的角色下拉框使用）。
 
     HTTP 方法与路径：GET /api/roles。
-    权限要求：仅 admin。
+    权限要求：admin 或 manager。admin 拿到全部角色；manager 只拿到销售专员
+    一种——经理无权给员工授予经理或管理员角色，下拉框直接不给这个选项，
+    比让用户选完再报错体验更好，也和后端 create/update 的校验口径一致。
     返回值：RoleOut 列表。角色在本系统内只读，没有增删改接口。
     """
-    return db.query(Role).all()
+    if me.role.code == "admin":
+        return db.query(Role).all()
+    return db.query(Role).filter(Role.code == "sales").all()
 
 
 @router.get("/dept-members", response_model=list[UserOut])
@@ -52,32 +60,44 @@ def dept_members(db: Session = Depends(get_db), user: User = Depends(get_current
 
 # ---- 用户 ----
 @router.get("/users", response_model=list[UserOut])
-def list_users(db: Session = Depends(get_db), _: User = Depends(admin_only)):
-    """查询全部用户列表（不分页）。
+def list_users(db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
+    """查询用户列表（不分页）。
 
     HTTP 方法与路径：GET /api/users。
-    权限要求：仅 admin。
+    权限要求：admin 看全部用户；manager 只看本部门成员（dept_id 等于本人部门）。
     返回值：UserOut 列表（经 user_out 转换，含 role_code，不含密码哈希）。
     """
-    return [user_out(u) for u in db.query(User).all()]
+    q = db.query(User)
+    if me.role.code != "admin":
+        q = q.filter(User.dept_id == me.dept_id)
+    return [user_out(u) for u in q.all()]
 
 
 @router.post("/users", response_model=UserOut)
-def create_user(body: UserIn, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def create_user(body: UserIn, db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
     """新建用户账号。
 
     HTTP 方法与路径：POST /api/users。
-    权限要求：仅 admin。
+    权限要求：admin 或 manager。manager 建号时强制落在本人部门，且角色只能是
+    销售专员（防止经理自建管理员账号提权）；admin 不受这两条限制。
     关键参数：body 为 UserIn（用户名、姓名、角色、部门、联系方式、状态等）；
-    用户名必须唯一，重复返回 400；未传密码时默认密码为 123456（只存哈希）。
+    用户名必须唯一，重复返回 400；角色 id 必须存在；未传密码时默认密码为 123456。
     返回值：新建用户的 UserOut。
     """
     if db.query(User).filter(User.username == body.username).first():
         raise HTTPException(status_code=400, detail="用户名已存在")
+    role = db.get(Role, body.role_id)
+    if not role:
+        raise HTTPException(status_code=400, detail="角色不存在")
+    dept_id = body.dept_id
+    if me.role.code != "admin":
+        if role.code != "sales":
+            raise HTTPException(status_code=403, detail="部门经理只能创建销售专员账号")
+        dept_id = me.dept_id  # 经理建的账号一律归属本部门，忽略前端传的部门
     u = User(
         username=body.username,
         password_hash=hash_password(body.password or "123456"),
-        real_name=body.real_name, role_id=body.role_id, dept_id=body.dept_id,
+        real_name=body.real_name, role_id=role.id, dept_id=dept_id,
         phone=body.phone, email=body.email, status=body.status,
     )
     db.add(u)
@@ -87,25 +107,30 @@ def create_user(body: UserIn, db: Session = Depends(get_db), _: User = Depends(a
 
 
 @router.get("/users/{user_id}", response_model=UserOut)
-def get_user(user_id: int, db: Session = Depends(get_db), _: User = Depends(admin_only)):
+def get_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
     """查看单个用户详情。
 
     HTTP 方法与路径：GET /api/users/{user_id}。
-    权限要求：仅 admin。
-    返回值：该用户的 UserOut；用户不存在返回 404。
+    权限要求：admin 任意用户；manager 仅本部门成员，跨部门与不存在同样返回 404，
+    避免经理通过状态码探测其他部门有哪些账号。
+    返回值：该用户的 UserOut。
     """
     u = db.get(User, user_id)
     if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if me.role.code != "admin" and u.dept_id != me.dept_id:
         raise HTTPException(status_code=404, detail="用户不存在")
     return user_out(u)
 
 
 @router.put("/users/{user_id}", response_model=UserOut)
-def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: User = Depends(admin_only)):
+def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
     """修改用户资料（姓名、角色、部门、联系方式、状态）。
 
     HTTP 方法与路径：PUT /api/users/{user_id}。
-    权限要求：仅 admin。
+    权限要求：admin 任意用户；manager 只能改本部门的销售专员——不能改自己、
+    不能改其他经理或管理员、不能把员工提升为非销售角色、也不能把人调到
+    其他部门（否则等于绕过管理员做跨部门人事调动）。
     关键参数：body 为 UserIn；用户名不在可改字段之列；密码仅在 body.password
     非空时才重置（重新哈希并令旧令牌失效，审计#1），不传则保留原密码。
     自保校验（审计#26，与 delete_user 对称）：改角色/状态等价于变相
@@ -116,11 +141,21 @@ def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: U
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(status_code=404, detail="用户不存在")
-    new_role = db.get(Role, body.role_id)
-    new_role_code = new_role.code if new_role else None
-    # 本次修改是否会让目标用户「失去启用中的管理员身份」（降权或禁用）
+    role = db.get(Role, body.role_id)
+    if not role:
+        raise HTTPException(status_code=400, detail="角色不存在")
+    dept_id = body.dept_id
+    if me.role.code != "admin":
+        if u.dept_id != me.dept_id:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        if u.role and u.role.code != "sales":
+            raise HTTPException(status_code=403, detail="部门经理只能修改销售专员账号")
+        if role.code != "sales":
+            raise HTTPException(status_code=403, detail="部门经理不能修改员工角色为经理或管理员")
+        dept_id = me.dept_id  # 经理不能把员工调出本部门
+    # 本次修改是否会让目标用户「失去启用中的管理员身份」（降权或禁用）（审计#26）
     was_active_admin = bool(u.role and u.role.code == "admin" and u.status == 1)
-    loses_admin = was_active_admin and (new_role_code != "admin" or body.status != 1)
+    loses_admin = was_active_admin and (role.code != "admin" or body.status != 1)
     if loses_admin and u.id == me.id:
         raise HTTPException(status_code=400, detail="不能修改自己的角色或状态使自己失去管理员权限/被禁用")
     if loses_admin:
@@ -130,7 +165,7 @@ def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: U
                   .count())
         if others == 0:
             raise HTTPException(status_code=400, detail="不能让系统失去最后一个启用中的管理员账号")
-    u.real_name, u.role_id, u.dept_id = body.real_name, body.role_id, body.dept_id
+    u.real_name, u.role_id, u.dept_id = body.real_name, role.id, dept_id
     u.phone, u.email, u.status = body.phone, body.email, body.status
     if body.password:
         u.password_hash = hash_password(body.password)
@@ -142,11 +177,12 @@ def update_user(user_id: int, body: UserIn, db: Session = Depends(get_db), me: U
 
 
 @router.delete("/users/{user_id}")
-def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(admin_only)):
-    """删除用户账号（带两道保护校验）。
+def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(admin_or_manager)):
+    """删除用户账号（带保护校验）。
 
     HTTP 方法与路径：DELETE /api/users/{user_id}。
-    权限要求：仅 admin。
+    权限要求：admin 可删任意非自己的账号；manager 只能删本部门的销售专员，
+    不能删自己、其他经理或管理员。
     删除前校验：不能删除自己的账号；不能删除最后一个管理员账号
     （否则系统将无人能进后台管理）；名下业务数据校验（审计#27，与
     删部门/删客户同一口径）：名下只要还有客户、商机或订单就拒绝删除
@@ -158,6 +194,11 @@ def delete_user(user_id: int, db: Session = Depends(get_db), me: User = Depends(
     u = db.get(User, user_id)
     if not u:
         raise HTTPException(status_code=404, detail="用户不存在")
+    if me.role.code != "admin":
+        if u.dept_id != me.dept_id:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        if u.role and u.role.code != "sales":
+            raise HTTPException(status_code=403, detail="部门经理只能删除销售专员账号")
     # 第一道保护：防止管理员误删自己、当场把自己锁在系统外
     if u.id == me.id:
         raise HTTPException(status_code=400, detail="不能删除自己的账号")

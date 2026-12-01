@@ -54,6 +54,10 @@ http.interceptors.response.use(
       if (window.location.pathname !== '/login') {
         ElMessage.error('登录已失效，请重新登录')
         window.location.href = '/login'
+      } else {
+        // 在登录页收到的 401 就是账号或密码不对，必须给用户明确反馈，
+        // 否则点完登录只是转一下，看起来像按钮坏了
+        ElMessage.error(typeof detail === 'string' && detail ? detail : '用户名或密码错误')
       }
     } else {
       ElMessage.error(typeof detail === 'string' ? detail : (error.message || '请求失败'))
