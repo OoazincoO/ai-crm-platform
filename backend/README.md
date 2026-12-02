@@ -31,7 +31,7 @@ python3 -m venv .venv
 JWT 登录（`POST /api/auth/login` 取 token，后续请求带 `Authorization: Bearer <token>`）。
 数据可见范围在查询层统一过滤：sales → `owner_id=本人`，manager → `dept_id=本部门`，admin → 不过滤。
 
-## 接口概览（终版共 51 个 API 操作，不含 / 与 /health）
+## 接口概览（终版共 57 个 API 操作，不含 / 与 /health）
 
 - 认证 3：登录、当前用户、改密码
 - 管理 11（仅 admin）：角色列表、用户 CRUD×5、部门 CRUD×5
