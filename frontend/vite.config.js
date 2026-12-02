@@ -11,6 +11,9 @@ export default defineConfig({
   server: {
     // 开发服务器端口
     port: 5173,
+    // 显式绑定 IPv4 回环地址：Windows 下 localhost 可能优先解析到 ::1，
+    // 只监听 IPv6 时用 127.0.0.1 访问会连不上；固定为 127.0.0.1 后两种写法都能打开
+    host: '127.0.0.1',
     // 代理配置：所有以 /api 开头的请求转发到后端 http://localhost:8000
     proxy: {
       '/api': {
