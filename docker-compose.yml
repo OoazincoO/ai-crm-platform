@@ -1,6 +1,6 @@
 # 客户赋能平台 · 一键启动：docker compose up --build
 # 访问：前端 http://localhost:8080 ，后端接口文档 http://localhost:8000/docs
-# 注意：当前开发环境无 Docker，本文件已做 YAML 语法校验，未实机 build/up 验证（见 VERIFY 记录）。
+# 注意：已于 2026-12-04 在 Windows + Docker Desktop（Docker 29.4.3 / Compose v5.1.3）实机 build/up 验证通过：三容器 healthy、admin 登录与看板种子数据正常。注意：解压目录名为纯中文时 Compose 项目名会为空，需加 -p 英文名（如 docker compose -p crm up --build）；国内网络拉镜像建议先配 registry-mirrors。
 services:
   mysql:
     image: mysql:8

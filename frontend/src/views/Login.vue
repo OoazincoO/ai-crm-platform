@@ -28,12 +28,7 @@
           <el-button type="primary" class="login-btn" :loading="loading" @click="onLogin">登录</el-button>
         </el-form>
 
-        <div class="demo">
-          <div class="demo-title">演示账号</div>
-          <div class="demo-row"><span>admin</span><span>admin123</span><em>管理员</em></div>
-          <div class="demo-row"><span>manager</span><span>manager123</span><em>部门经理</em></div>
-          <div class="demo-row"><span>sales</span><span>sales123</span><em>销售专员</em></div>
-        </div>
+        <p class="hint">账号由管理员统一开通并分配角色（管理员 / 部门经理 / 销售专员），不开放自助注册；如需开通账号或重置密码，请联系管理员。</p>
       </div>
     </main>
   </div>
@@ -137,27 +132,15 @@ h1 {
 
 .login-btn { width: 100%; height: 40px; margin-top: 2px; }
 
-/* 演示账号：用细线分隔、等宽数字，像文档里的附录而不是广告位 */
-.demo {
+/* 账号开通说明：登录页不展示任何账号口令，只说明账号来源 */
+.hint {
   margin-top: 28px;
   padding-top: 16px;
   border-top: 1px solid var(--line-2);
   font-size: 12px;
-}
-.demo-title {
-  color: var(--ink-3);
-  letter-spacing: .02em;
-  margin-bottom: 6px;
-}
-.demo-row {
-  display: flex;
-  gap: 8px;
-  line-height: 1.9;
   color: var(--ink-4);
-  font-variant-numeric: tabular-nums;
+  line-height: 1.8;
 }
-.demo-row span:first-child { width: 70px; color: var(--ink-2); }
-.demo-row em { font-style: normal; margin-left: auto; }
 
 @media (max-width: 900px) {
   .login-wrap { grid-template-columns: 1fr; }
